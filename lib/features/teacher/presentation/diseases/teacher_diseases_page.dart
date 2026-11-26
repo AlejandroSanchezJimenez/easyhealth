@@ -15,6 +15,48 @@ class TeacherDiseasesPage extends ConsumerWidget {
     await ref.read(diseaseRemoteProvider).setStatus(d.id, s);
   }
 
+  Future<void> _confirmDelete(
+      BuildContext context, WidgetRef ref, Disease d) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Eliminar «${d.name}»'),
+        content: const Text(
+          'Esta acción eliminará la enfermedad de forma permanente y no se puede deshacer.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(ctx).colorScheme.error,
+              foregroundColor: Theme.of(ctx).colorScheme.onError,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Eliminar'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await ref.read(diseaseRemoteProvider).delete(d.id);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('«${d.name}» eliminada')),
+        );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('No se pudo eliminar: $e')),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final async = ref.watch(allDiseasesProvider);
@@ -97,6 +139,18 @@ class TeacherDiseasesPage extends ConsumerWidget {
                 await _setStatus(ref, d, ContentStatus.archived);
               },
             ),
+          ListTile(
+            leading: Icon(Icons.delete_outline,
+                color: Theme.of(context).colorScheme.error),
+            title: Text(
+              'Eliminar',
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+            onTap: () {
+              Navigator.pop(ctx);
+              _confirmDelete(context, ref, d);
+            },
+          ),
         ]),
       ),
     );

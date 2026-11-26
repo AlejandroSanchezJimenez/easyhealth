@@ -40,4 +40,6 @@ class ContentRemote<T extends ContentEntity> {
         'version': FieldValue.increment(1),
         'updatedAt': FieldValue.serverTimestamp(),
       });
+
+  Future<void> delete(String id) => _col.doc(id).delete();
 }

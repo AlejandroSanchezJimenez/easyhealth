@@ -26,14 +26,21 @@ class ExerciseFormPage extends ConsumerStatefulWidget {
 }
 
 class _ExerciseFormPageState extends ConsumerState<ExerciseFormPage> {
+  static const _equipmentOptions = [
+    'Sin material',
+    'Esterilla',
+    'Silla',
+    'Banda Elástica',
+  ];
+
   final _name = TextEditingController();
   final _desc = TextEditingController();
   final _instructions = TextEditingController();
-  final _duration = TextEditingController(text: '60');
+  final _duration = TextEditingController(text: '30');
   final _difficulty = TextEditingController(text: '1');
   final _sets = TextEditingController();
   final _reps = TextEditingController();
-  final _equipment = TextEditingController();
+  final Set<String> _equipment = {};
   final _benefits = TextEditingController();
   final _precautions = TextEditingController();
   final _contraindications = TextEditingController();
@@ -85,7 +92,9 @@ class _ExerciseFormPageState extends ConsumerState<ExerciseFormPage> {
       _difficulty.text = '${e.difficulty}';
       _sets.text = e.sets > 0 ? '${e.sets}' : '';
       _reps.text = e.reps > 0 ? '${e.reps}' : '';
-      _equipment.text = e.equipment.join('\n');
+      _equipment
+        ..clear()
+        ..addAll(e.equipment);
       _benefits.text = e.benefits.join('\n');
       _precautions.text = e.precautions.join('\n');
       _contraindications.text = e.contraindications.join('\n');
@@ -107,7 +116,6 @@ class _ExerciseFormPageState extends ConsumerState<ExerciseFormPage> {
     _difficulty.dispose();
     _sets.dispose();
     _reps.dispose();
-    _equipment.dispose();
     _benefits.dispose();
     _precautions.dispose();
     _contraindications.dispose();
@@ -191,7 +199,7 @@ class _ExerciseFormPageState extends ConsumerState<ExerciseFormPage> {
               reps: int.tryParse(_reps.text) ?? 0,
               diseaseIds: _diseaseIds.toList(),
               videoId: videoId,
-              equipment: _lines(_equipment),
+              equipment: _equipment.toList(),
               benefits: _lines(_benefits),
               precautions: _lines(_precautions),
               contraindications: _lines(_contraindications),
@@ -304,6 +312,32 @@ class _ExerciseFormPageState extends ConsumerState<ExerciseFormPage> {
                 ),
             ],
             onChanged: _busy ? null : (v) => setState(() => _recommendedStage = v),
+          ),
+          const SizedBox(height: 18),
+          Text('Equipamiento', style: Theme.of(context).textTheme.titleSmall),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final opt in {
+                ..._equipmentOptions,
+                ..._equipment,
+              })
+                FilterChip(
+                  label: Text(opt),
+                  selected: _equipment.contains(opt),
+                  onSelected: _busy
+                      ? null
+                      : (sel) => setState(() {
+                            if (sel) {
+                              _equipment.add(opt);
+                            } else {
+                              _equipment.remove(opt);
+                            }
+                          }),
+                ),
+            ],
           ),
 
           // ── Enfermedades (multi-select) ──
@@ -424,12 +458,6 @@ class _ExerciseFormPageState extends ConsumerState<ExerciseFormPage> {
             Text('${(_uploadProgress * 100).toStringAsFixed(0)} %'),
           ],
 
-          const SizedBox(height: 14),
-          TextField(
-            controller: _equipment,
-            maxLines: 2,
-            decoration: const InputDecoration(labelText: 'Equipamiento (uno por línea)'),
-          ),
           const SizedBox(height: 14),
           TextField(
             controller: _benefits,
