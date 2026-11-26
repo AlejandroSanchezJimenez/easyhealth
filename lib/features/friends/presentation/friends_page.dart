@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../app/theme/app_colors_ext.dart';
+
 import '../../../shared/widgets/async_view.dart';
 import '../domain/friend.dart';
 import '../friends_providers.dart';
@@ -268,8 +270,8 @@ class _FriendTile extends ConsumerWidget {
     }
     if (s.isActive) {
       return Row(mainAxisSize: MainAxisSize.min, children: [
-        const Icon(Icons.local_fire_department_rounded,
-            color: Colors.orange, size: 22),
+        Icon(Icons.local_fire_department_rounded,
+            color: context.appColors.streak, size: 22),
         const SizedBox(width: 4),
         Text('${s.streak}',
             style: Theme.of(context)
@@ -300,7 +302,7 @@ class _FriendTile extends ConsumerWidget {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('¿Eliminar a ${f.displayName}?'),
+        title: Text('¿Eliminar a $_name?'),
         content: const Text(
             'Se quitará de tu lista y de la suya. Tendréis que volver a '
             'enviaros un código para ser amigos.'),
@@ -363,11 +365,13 @@ class _PendingTileState extends ConsumerState<_PendingTile> {
   Widget build(BuildContext context) {
     final f = widget.friend;
     final name = f.displayName.isEmpty ? 'Alguien' : f.displayName;
+    final c = Theme.of(context).colorScheme;
+    final t = Theme.of(context).textTheme;
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Card(
-        color: Theme.of(context).colorScheme.secondaryContainer,
+        color: c.secondaryContainer,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
           child: Row(children: [
@@ -379,9 +383,12 @@ class _PendingTileState extends ConsumerState<_PendingTile> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(name,
-                        style: const TextStyle(fontWeight: FontWeight.w700)),
-                    const Text('Quiere ser tu amigo',
-                        style: TextStyle(fontSize: 12)),
+                        style: t.titleSmall?.copyWith(
+                            color: c.onSecondaryContainer,
+                            fontWeight: FontWeight.w700)),
+                    Text('Quiere ser tu amigo',
+                        style: t.bodySmall
+                            ?.copyWith(color: c.onSecondaryContainer)),
                   ]),
             ),
             if (_busy)

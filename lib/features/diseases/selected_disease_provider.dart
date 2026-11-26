@@ -15,7 +15,7 @@ const String kGeneralTrainingId = '__general__';
 const String kGeneralTrainingLabel = 'Entrenamiento general';
 
 // Lo que muestra Perfil cuando está activo el entrenamiento general.
-const String kGeneralTrainingProfileLabel = 'Entrenamiento personal';
+const String kGeneralTrainingProfileLabel = kGeneralTrainingLabel;
 
 /// Estadios clínicos posibles para una enfermedad.
 enum DiseaseStage {

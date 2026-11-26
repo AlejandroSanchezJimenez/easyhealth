@@ -20,14 +20,31 @@ class HomeShell extends StatelessWidget {
               onDestinationSelected: (i) =>
                   shell.goBranch(i, initialLocation: i == shell.currentIndex),
               destinations: const [
-                NavigationDestination(icon: Icon(Icons.home_outlined), label: 'Inicio'),
-                NavigationDestination(icon: Icon(Icons.search), label: 'Explorar'),
                 NavigationDestination(
-                    icon: Icon(Icons.local_fire_department_outlined),
-                    label: 'Progreso'),
+                  icon: Icon(Icons.home_outlined),
+                  selectedIcon: Icon(Icons.home_rounded),
+                  label: 'Inicio',
+                ),
                 NavigationDestination(
-                    icon: Icon(Icons.group_outlined), label: 'Amigos'),
-                NavigationDestination(icon: Icon(Icons.person_outline), label: 'Perfil'),
+                  icon: Icon(Icons.search_outlined),
+                  selectedIcon: Icon(Icons.search_rounded),
+                  label: 'Explorar',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.local_fire_department_outlined),
+                  selectedIcon: Icon(Icons.local_fire_department_rounded),
+                  label: 'Progreso',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.group_outlined),
+                  selectedIcon: Icon(Icons.group_rounded),
+                  label: 'Amigos',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.person_outline),
+                  selectedIcon: Icon(Icons.person_rounded),
+                  label: 'Perfil',
+                ),
               ],
             ),
           ],

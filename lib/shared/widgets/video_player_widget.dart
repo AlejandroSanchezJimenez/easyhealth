@@ -23,6 +23,7 @@ class AppVideoPlayer extends StatefulWidget {
     this.autoPlay = false,
     this.onCompleted,
     this.forceAspectRatio,
+    this.maxHeight,
   });
 
   final String? url;
@@ -31,6 +32,7 @@ class AppVideoPlayer extends StatefulWidget {
   final bool autoPlay;
   final void Function(Duration total)? onCompleted;
   final double? forceAspectRatio;
+  final double? maxHeight;
 
   @override
   State<AppVideoPlayer> createState() => _AppVideoPlayerState();
@@ -186,18 +188,25 @@ class _AppVideoPlayerState extends State<AppVideoPlayer> {
 
         final ratio = widget.forceAspectRatio ??
             (v.aspectRatio == 0 ? 16 / 9 : v.aspectRatio);
+        final maxVideoHeight =
+            widget.maxHeight ?? MediaQuery.sizeOf(context).height * 0.42;
 
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            AspectRatio(
-              aspectRatio: ratio,
-              child: _VideoSurface(
-                controller: _c,
-                value: v,
-                onTap: _togglePlay,
-                // A pantalla completa el vídeo lo pinta el overlay.
-                hideVideo: _isFullscreen,
+            ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: maxVideoHeight),
+              child: Center(
+                child: AspectRatio(
+                  aspectRatio: ratio,
+                  child: _VideoSurface(
+                    controller: _c,
+                    value: v,
+                    onTap: _togglePlay,
+                    // A pantalla completa el vídeo lo pinta el overlay.
+                    hideVideo: _isFullscreen,
+                  ),
+                ),
               ),
             ),
             _ControlsBar(

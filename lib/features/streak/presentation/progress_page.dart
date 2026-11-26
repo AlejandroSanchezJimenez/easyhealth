@@ -57,6 +57,7 @@ class _ProgressPageState extends ConsumerState<ProgressPage> {
                   color: context.appColors.streak,
                   value: '${stats.currentStreak}',
                   label: 'Racha actual',
+                  highlighted: true,
                 ),
               ),
               const SizedBox(width: 12),
@@ -241,19 +242,30 @@ class _ProgressPageState extends ConsumerState<ProgressPage> {
 }
 
 class _StatCard extends StatelessWidget {
-  const _StatCard(
-      {required this.icon,
-      required this.color,
-      required this.value,
-      required this.label});
+  const _StatCard({
+    required this.icon,
+    required this.color,
+    required this.value,
+    required this.label,
+    this.highlighted = false,
+  });
   final IconData icon;
   final Color color;
   final String value, label;
+  final bool highlighted;
 
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
+    final c = Theme.of(context).colorScheme;
     return Card(
+      color: highlighted ? color.withAlpha(26) : null,
+      shape: highlighted
+          ? RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: BorderSide(color: color.withAlpha(110)),
+            )
+          : null,
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -269,7 +281,7 @@ class _StatCard extends StatelessWidget {
               style: t.headlineSmall?.copyWith(fontWeight: FontWeight.w900)),
           Text(label,
               style: t.bodySmall?.copyWith(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant)),
+                  color: highlighted ? c.onSurface : c.onSurfaceVariant)),
         ]),
       ),
     );

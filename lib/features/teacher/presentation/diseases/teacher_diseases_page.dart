@@ -2,92 +2,113 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../../shared/models/content_status.dart';
+import '../../../../core/utils/search_utils.dart';
 import '../../../../shared/widgets/async_view.dart';
+import '../../../auth/auth_providers.dart';
+import '../../../auth/domain/app_user.dart';
 import '../../../diseases/diseases_providers.dart';
 import '../../../diseases/domain/disease.dart';
+import '../widgets/content_actions.dart';
 import '../widgets/status_chip.dart';
+import '../widgets/teacher_search_field.dart';
 
-class TeacherDiseasesPage extends ConsumerWidget {
+class TeacherDiseasesPage extends ConsumerStatefulWidget {
   const TeacherDiseasesPage({super.key});
 
-  Future<void> _setStatus(WidgetRef ref, Disease d, ContentStatus s) async {
-    await ref.read(diseaseRemoteProvider).setStatus(d.id, s);
-  }
+  @override
+  ConsumerState<TeacherDiseasesPage> createState() =>
+      _TeacherDiseasesPageState();
+}
 
-  Future<void> _confirmDelete(
-      BuildContext context, WidgetRef ref, Disease d) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Eliminar «${d.name}»'),
-        content: const Text(
-          'Esta acción eliminará la enfermedad de forma permanente y no se puede deshacer.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(ctx).colorScheme.error,
-              foregroundColor: Theme.of(ctx).colorScheme.onError,
-            ),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Eliminar'),
-          ),
-        ],
-      ),
-    );
-    if (ok != true) return;
-    try {
-      await ref.read(diseaseRemoteProvider).delete(d.id);
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('«${d.name}» eliminada')),
-        );
-      }
-    } catch (e) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('No se pudo eliminar: $e')),
-        );
-      }
-    }
+class _TeacherDiseasesPageState extends ConsumerState<TeacherDiseasesPage> {
+  final _query = TextEditingController();
+
+  @override
+  void dispose() {
+    _query.dispose();
+    super.dispose();
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final async = ref.watch(allDiseasesProvider);
+    final isAdmin = ref.watch(currentUserProvider)?.role == UserRole.admin;
+    final q = _query.text.trim();
 
     return Scaffold(
       body: AsyncView(
         value: async,
         builder: (list) {
           if (list.isEmpty) {
-            return const Center(child: Text('No hay enfermedades. Crea la primera.'));
+            return const Center(
+                child: Text('No hay enfermedades. Crea la primera.'));
           }
-          return ListView.separated(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 88),
-            itemCount: list.length,
-            separatorBuilder: (_, __) => const SizedBox(height: 8),
-            itemBuilder: (_, i) {
-              final d = list[i];
-              return Card(
-                child: ListTile(
-                  title: Text(d.name, style: const TextStyle(fontWeight: FontWeight.w700)),
-                  subtitle: Text(
-                    d.shortDescription.isNotEmpty ? d.shortDescription : d.description,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  trailing: StatusChip(status: d.status),
-                  onTap: () => context.push('/teacher/diseases/${d.id}'),
-                  onLongPress: () => _showActions(context, ref, d),
-                ),
-              );
-            },
+          final filtered = q.isEmpty
+              ? list
+              : list
+                  .where((d) =>
+                      containsNormalized(d.name, q) ||
+                      containsNormalized(d.shortDescription, q) ||
+                      containsNormalized(d.category ?? '', q))
+                  .toList();
+
+          return Column(
+            children: [
+              TeacherSearchField(
+                controller: _query,
+                hintText: 'Buscar enfermedad...',
+                onChanged: (_) => setState(() {}),
+              ),
+              Expanded(
+                child: filtered.isEmpty
+                    ? Center(
+                        child: Text(
+                          'Ninguna enfermedad coincide con «${_query.text.trim()}».',
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      )
+                    : ListView.separated(
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 88),
+                        itemCount: filtered.length,
+                        separatorBuilder: (_, __) => const SizedBox(height: 8),
+                        itemBuilder: (_, i) {
+                          final d = filtered[i];
+                          void openActions() =>
+                              _openActions(context, ref, d, isAdmin);
+                          return Card(
+                            child: ListTile(
+                              title: Text(d.name,
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w700)),
+                              subtitle: Text(
+                                d.shortDescription.isNotEmpty
+                                    ? d.shortDescription
+                                    : d.description,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  StatusChip(status: d.status),
+                                  IconButton(
+                                    icon: const Icon(Icons.more_vert),
+                                    tooltip: 'Acciones',
+                                    onPressed: openActions,
+                                  ),
+                                ],
+                              ),
+                              onTap: () =>
+                                  context.push('/teacher/diseases/${d.id}'),
+                              onLongPress: openActions,
+                            ),
+                          );
+                        },
+                      ),
+              ),
+            ],
           );
         },
       ),
@@ -99,60 +120,16 @@ class TeacherDiseasesPage extends ConsumerWidget {
     );
   }
 
-  void _showActions(BuildContext context, WidgetRef ref, Disease d) {
-    showModalBottomSheet(
+  void _openActions(
+      BuildContext context, WidgetRef ref, Disease d, bool isAdmin) {
+    showContentActionsSheet(
       context: context,
-      builder: (ctx) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          ListTile(
-            leading: const Icon(Icons.edit_outlined),
-            title: const Text('Editar'),
-            onTap: () {
-              Navigator.pop(ctx);
-              context.push('/teacher/diseases/${d.id}');
-            },
-          ),
-          if (d.status != ContentStatus.published)
-            ListTile(
-              leading: const Icon(Icons.publish_outlined),
-              title: const Text('Publicar'),
-              onTap: () async {
-                Navigator.pop(ctx);
-                await _setStatus(ref, d, ContentStatus.published);
-              },
-            ),
-          if (d.status == ContentStatus.published)
-            ListTile(
-              leading: const Icon(Icons.unpublished_outlined),
-              title: const Text('Pasar a borrador'),
-              onTap: () async {
-                Navigator.pop(ctx);
-                await _setStatus(ref, d, ContentStatus.draft);
-              },
-            ),
-          if (d.status != ContentStatus.archived)
-            ListTile(
-              leading: const Icon(Icons.archive_outlined),
-              title: const Text('Archivar'),
-              onTap: () async {
-                Navigator.pop(ctx);
-                await _setStatus(ref, d, ContentStatus.archived);
-              },
-            ),
-          ListTile(
-            leading: Icon(Icons.delete_outline,
-                color: Theme.of(context).colorScheme.error),
-            title: Text(
-              'Eliminar',
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
-            ),
-            onTap: () {
-              Navigator.pop(ctx);
-              _confirmDelete(context, ref, d);
-            },
-          ),
-        ]),
-      ),
+      title: d.name,
+      status: d.status,
+      canDelete: isAdmin,
+      onEdit: () => context.push('/teacher/diseases/${d.id}'),
+      onSetStatus: (s) => ref.read(diseaseRemoteProvider).setStatus(d.id, s),
+      onDelete: () => ref.read(diseaseRemoteProvider).delete(d.id),
     );
   }
 }

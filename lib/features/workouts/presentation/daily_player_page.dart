@@ -24,6 +24,8 @@ class _DailyPlayerPageState extends ConsumerState<DailyPlayerPage> {
   int _index = 0;
   int _watchedSeconds = 0;
   bool _completed = false;
+  bool _saving = false;
+  String? _saveError;
 
   List<String> get _videoIds => widget.pick.videoIds;
   String get _currentId => _videoIds[_index];
@@ -40,26 +42,50 @@ class _DailyPlayerPageState extends ConsumerState<DailyPlayerPage> {
 
   /// Cada vídeo terminado suma y hace avanzar. Solo al terminar el ÚLTIMO se
   /// registra la sesión (racha): los anteriores no cuentan por sí solos.
-  void _onPartCompleted(Duration total) {
-    if (_completed || !mounted) return;
+  Future<void> _onPartCompleted(Duration total) async {
+    if (_completed || _saving || !mounted) return;
     setState(() {
       _watchedSeconds += total.inSeconds;
       if (_isLast) {
-        _completed = true;
+        _saving = true;
+        _saveError = null;
       } else {
         _index++;
       }
     });
-    if (!_completed) return;
+    if (!_isLast) return;
+    await _persistSession();
+  }
 
+  Future<void> _persistSession() async {
     final user = ref.read(currentUserProvider);
-    if (user == null) return;
-    ref.read(historyRepositoryProvider).completeSession(
-          uid: user.uid,
-          kind: widget.pick.kind,
-          refId: widget.pick.id,
-          seconds: _watchedSeconds,
-        );
+    if (user == null) {
+      if (mounted) setState(() => _saving = false);
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _saveError = null;
+    });
+    try {
+      await ref.read(historyRepositoryProvider).completeSession(
+            uid: user.uid,
+            kind: widget.pick.kind,
+            refId: widget.pick.id,
+            seconds: _watchedSeconds,
+          );
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _completed = true;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _saveError = 'No se pudo guardar la sesión. Comprueba tu conexión e inténtalo de nuevo.';
+      });
+    }
   }
 
   @override
@@ -77,6 +103,7 @@ class _DailyPlayerPageState extends ConsumerState<DailyPlayerPage> {
     final Widget player = (video == null && local == null)
         ? Container(
             height: 180,
+            padding: const EdgeInsets.all(16),
             alignment: Alignment.center,
             decoration: BoxDecoration(
               color: c.surfaceContainerHighest,
@@ -84,7 +111,23 @@ class _DailyPlayerPageState extends ConsumerState<DailyPlayerPage> {
             ),
             child: loadingVideos
                 ? const CircularProgressIndicator()
-                : const Text('Vídeo no disponible'),
+                : Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text('Vídeo no disponible en este momento'),
+                      const SizedBox(height: 12),
+                      if (!_isLast)
+                        OutlinedButton(
+                          onPressed: () => setState(() => _index++),
+                          child: const Text('Saltar al siguiente'),
+                        )
+                      else
+                        OutlinedButton(
+                          onPressed: () => context.pop(),
+                          child: const Text('Volver'),
+                        ),
+                    ],
+                  ),
           )
         : ClipRRect(
             borderRadius: BorderRadius.circular(16),
@@ -98,6 +141,8 @@ class _DailyPlayerPageState extends ConsumerState<DailyPlayerPage> {
                 localPath: local,
                 lockForward: true,
                 autoPlay: true,
+                forceAspectRatio: 16 / 9,
+                maxHeight: 240,
                 onCompleted: _onPartCompleted,
               ),
             ),
@@ -135,7 +180,7 @@ class _DailyPlayerPageState extends ConsumerState<DailyPlayerPage> {
             ]),
             const SizedBox(height: 8),
             Text(
-              'Esta clase no tiene vídeo propio: se reproducen en orden los vídeos de sus ejercicios.',
+              'Sigue cada ejercicio en orden a tu ritmo.',
               style: t.bodySmall?.copyWith(color: c.onSurfaceVariant),
             ),
           ],
@@ -167,7 +212,41 @@ class _DailyPlayerPageState extends ConsumerState<DailyPlayerPage> {
             const SizedBox(height: 8),
           ],
 
-          if (_completed)
+          if (_saving)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 12),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                  SizedBox(width: 12),
+                  Text('Guardando tu sesión...'),
+                ],
+              ),
+            )
+          else if (_saveError != null)
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: c.errorContainer,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(
+                  _saveError!,
+                  style: t.bodyMedium?.copyWith(color: c.onErrorContainer),
+                ),
+                const SizedBox(height: 12),
+                FilledButton(
+                  onPressed: _persistSession,
+                  child: const Text('Reintentar guardado'),
+                ),
+              ]),
+            )
+          else if (_completed)
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
@@ -188,7 +267,7 @@ class _DailyPlayerPageState extends ConsumerState<DailyPlayerPage> {
                 const SizedBox(height: 12),
                 FilledButton(
                   onPressed: () => context.pop(),
-                  child: const Text('Volver al inicio'),
+                  child: const Text('Volver'),
                 ),
               ]),
             )

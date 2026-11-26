@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../../core/providers.dart';
+import '../../../../core/utils/search_utils.dart';
 import '../../../../shared/models/content_status.dart';
 import '../../../../shared/widgets/async_view.dart';
 import '../../../auth/auth_providers.dart';
@@ -14,6 +15,7 @@ import '../../../diseases/diseases_providers.dart';
 import '../../../diseases/selected_disease_provider.dart';
 import '../../../exercises/domain/exercise.dart';
 import '../../../exercises/exercises_providers.dart';
+import '../../../profile/equipment_provider.dart';
 import '../../../videos/domain/video_meta.dart';
 import '../../../videos/videos_providers.dart';
 
@@ -26,20 +28,13 @@ class ExerciseFormPage extends ConsumerStatefulWidget {
 }
 
 class _ExerciseFormPageState extends ConsumerState<ExerciseFormPage> {
-  static const _equipmentOptions = [
-    'Sin material',
-    'Esterilla',
-    'Silla',
-    'Banda Elástica',
-  ];
-
   final _name = TextEditingController();
   final _desc = TextEditingController();
   final _instructions = TextEditingController();
   final _duration = TextEditingController(text: '30');
-  final _difficulty = TextEditingController(text: '1');
   final _sets = TextEditingController();
   final _reps = TextEditingController();
+  int _difficulty = 1;
   final Set<String> _equipment = {};
   final _benefits = TextEditingController();
   final _precautions = TextEditingController();
@@ -89,7 +84,7 @@ class _ExerciseFormPageState extends ConsumerState<ExerciseFormPage> {
       _desc.text = e.description;
       _instructions.text = e.instructions.join('\n');
       _duration.text = '${e.durationSeconds}';
-      _difficulty.text = '${e.difficulty}';
+      _difficulty = e.difficulty.clamp(1, 3);
       _sets.text = e.sets > 0 ? '${e.sets}' : '';
       _reps.text = e.reps > 0 ? '${e.reps}' : '';
       _equipment
@@ -113,7 +108,6 @@ class _ExerciseFormPageState extends ConsumerState<ExerciseFormPage> {
     _desc.dispose();
     _instructions.dispose();
     _duration.dispose();
-    _difficulty.dispose();
     _sets.dispose();
     _reps.dispose();
     _benefits.dispose();
@@ -194,7 +188,7 @@ class _ExerciseFormPageState extends ConsumerState<ExerciseFormPage> {
               description: _desc.text.trim(),
               instructions: _lines(_instructions),
               durationSeconds: int.tryParse(_duration.text) ?? 0,
-              difficulty: int.tryParse(_difficulty.text) ?? 1,
+              difficulty: _difficulty,
               sets: int.tryParse(_sets.text) ?? 0,
               reps: int.tryParse(_reps.text) ?? 0,
               diseaseIds: _diseaseIds.toList(),
@@ -258,23 +252,25 @@ class _ExerciseFormPageState extends ConsumerState<ExerciseFormPage> {
             ),
           ),
           const SizedBox(height: 14),
-          Row(children: [
-            Expanded(
-              child: TextField(
-                controller: _duration,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Duración (seg)'),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: TextField(
-                controller: _difficulty,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Dificultad (1-3)'),
-              ),
-            ),
-          ]),
+          TextField(
+            controller: _duration,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(labelText: 'Duración (seg)'),
+          ),
+          const SizedBox(height: 14),
+          Text('Dificultad', style: Theme.of(context).textTheme.titleSmall),
+          const SizedBox(height: 8),
+          SegmentedButton<int>(
+            segments: const [
+              ButtonSegment(value: 1, label: Text('Fácil')),
+              ButtonSegment(value: 2, label: Text('Media')),
+              ButtonSegment(value: 3, label: Text('Difícil')),
+            ],
+            selected: {_difficulty},
+            onSelectionChanged: _busy
+                ? null
+                : (s) => setState(() => _difficulty = s.first),
+          ),
           const SizedBox(height: 14),
           Row(children: [
             Expanded(
@@ -321,7 +317,7 @@ class _ExerciseFormPageState extends ConsumerState<ExerciseFormPage> {
             runSpacing: 8,
             children: [
               for (final opt in {
-                ..._equipmentOptions,
+                ...kEquipmentOptions,
                 ..._equipment,
               })
                 FilterChip(
@@ -364,9 +360,12 @@ class _ExerciseFormPageState extends ConsumerState<ExerciseFormPage> {
                 );
               }
               final usable = list.where((d) => d.status != ContentStatus.archived).toList();
-              final q = _diseaseQuery.text.trim().toLowerCase();
-              final filtered =
-                  q.isEmpty ? usable : usable.where((d) => d.name.toLowerCase().contains(q)).toList();
+              final q = _diseaseQuery.text.trim();
+              final filtered = q.isEmpty
+                  ? usable
+                  : usable
+                      .where((d) => containsNormalized(d.name, q))
+                      .toList();
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [

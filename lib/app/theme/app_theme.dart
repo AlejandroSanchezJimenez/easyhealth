@@ -22,10 +22,12 @@ class AppTheme {
       outline: p.outline,
       outlineVariant: p.outline.withAlpha(90),
       surfaceContainerLowest: p.surface,
-      surfaceContainerLow: p.surface,
+      surfaceContainerLow: Color.lerp(p.surface, p.surfaceContainer, 0.45)!,
       surfaceContainer: p.surfaceContainer,
-      surfaceContainerHigh: p.surfaceContainer,
-      surfaceContainerHighest: p.surfaceContainer,
+      surfaceContainerHigh:
+          Color.lerp(p.surfaceContainer, p.outline, 0.14)!,
+      surfaceContainerHighest:
+          Color.lerp(p.surfaceContainer, p.outline, 0.24)!,
     );
 
     final radius = BorderRadius.circular(14);

@@ -29,9 +29,14 @@ admin.initializeApp();
 
 const db = admin.firestore();
 
-/** Recalcula el resumen de un usuario desde su historial completo. */
-async function recompute(uid) {
-  const snap = await db.collection("users").doc(uid).collection("history").get();
+/** Recalcula el resumen de un usuario desde su historial (proyección ligera). */
+async function recompute(uid, referenceDateKey) {
+  const snap = await db
+    .collection("users")
+    .doc(uid)
+    .collection("history")
+    .select("dateKey", "seconds")
+    .get();
 
   const secondsByDay = {};
   snap.docs.forEach((doc) => {
@@ -44,7 +49,7 @@ async function recompute(uid) {
       (secondsByDay[data.dateKey] || 0) + data.seconds;
   });
 
-  const stats = computeStats(secondsByDay, new Date());
+  const stats = computeStats(secondsByDay, new Date(), referenceDateKey);
   await db.collection("userStreaks").doc(uid).set(
     {
       ...stats,
@@ -76,8 +81,11 @@ exports.onSessionWritten = onDocumentWritten(
     if (!after || !after.exists) return; // borrado (`allow delete: if false`)
 
     const uid = event.params.uid;
+    const written = after.data();
+    const referenceDateKey =
+      written && typeof written.dateKey === "string" ? written.dateKey : undefined;
     try {
-      const stats = await recompute(uid);
+      const stats = await recompute(uid, referenceDateKey);
       logger.info(
         `racha de ${uid}: ${stats.currentStreak} días ` +
           `(${stats.totalExerciseDays} totales, último ${stats.lastExerciseDate})`,

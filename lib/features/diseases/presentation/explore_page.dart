@@ -1,13 +1,17 @@
-import '../../../shared/widgets/video_player_widget.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../app/theme/app_colors_ext.dart';
+import '../../../core/utils/search_utils.dart';
 import '../../../shared/widgets/async_view.dart';
 import '../../../shared/widgets/info_chip.dart';
+import '../../../shared/widgets/video_player_widget.dart';
 import '../../exercises/domain/exercise.dart';
 import '../../exercises/exercises_providers.dart';
+import '../../profile/equipment_provider.dart';
 import '../../videos/videos_providers.dart';
+import '../../workouts/domain/daily_pick.dart';
 import '../../workouts/domain/workout.dart';
 import '../../workouts/workouts_providers.dart';
 import '../diseases_providers.dart';
@@ -24,9 +28,11 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
   String _q = '';
   bool _onlyMine = true;
   bool _onlyMyStage = true;
+  bool _onlyMyEquipment = true;
+  String? _filterDiseaseId;
+  String? _filterEquipment;
 
-  bool _match(String s) =>
-      _q.isEmpty || s.toLowerCase().contains(_q.toLowerCase());
+  bool _match(String s) => containsNormalized(s, _q);
 
   @override
   Widget build(BuildContext context) {
@@ -68,6 +74,23 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
   Widget _diseasesTab() {
     final selected = ref.watch(selectedDiseaseIdProvider);
     final isGeneral = selected == kGeneralTrainingId;
+    final allExercises =
+        ref.watch(exercisesProvider).valueOrNull ?? const <Exercise>[];
+    final allWorkouts =
+        ref.watch(workoutsProvider).valueOrNull ?? const <Workout>[];
+
+    final exCounts = <String, int>{};
+    for (final e in allExercises) {
+      for (final id in e.diseaseIds) {
+        exCounts[id] = (exCounts[id] ?? 0) + 1;
+      }
+    }
+    final woCounts = <String, int>{};
+    for (final w in allWorkouts) {
+      for (final id in w.diseaseIds) {
+        woCounts[id] = (woCounts[id] ?? 0) + 1;
+      }
+    }
 
     return AsyncView(
       value: ref.watch(diseasesProvider),
@@ -112,49 +135,36 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
                   text: 'No hay condiciones disponibles')
             else
               for (final d in items) ...[
-                _ContentCard(
-                  highlighted: d.id == selected,
-                  leading: _Thumb(url: d.imageUrl, icon: Icons.healing_rounded),
-                  title: d.name,
-                  subtitle: d.shortDescription,
-                  chips: [
-                    if (d.id == selected)
-                      InfoChip(
-                          label: 'Seleccionada',
-                          icon: Icons.check_circle,
-                          color: Theme.of(context).colorScheme.primary),
-                    InfoChip(
-                        label:
-                            '${_exerciseCountForDisease(d.id)} ejercicios',
-                        icon: Icons.fitness_center),
-                    InfoChip(
-                        label:
-                            '${_workoutCountForDisease(d.id)} clases',
-                        icon: Icons.class_outlined),
-                  ],
-                  onTap: () => _showDisease(
-                    d,
-                    _exerciseCountForDisease(d.id),
-                    _workoutCountForDisease(d.id),
-                    d.id == selected,
-                  ),
-                ),
+                () {
+                  final nEx = exCounts[d.id] ?? 0;
+                  final nWo = woCounts[d.id] ?? 0;
+                  return _ContentCard(
+                    highlighted: d.id == selected,
+                    leading: _Thumb(url: d.imageUrl, icon: Icons.healing_rounded),
+                    title: d.name,
+                    subtitle: d.shortDescription,
+                    meta: '$nEx ejercicios · $nWo clases',
+                    chips: [
+                      if (d.id == selected)
+                        InfoChip(
+                            label: 'Seleccionada',
+                            icon: Icons.check_circle,
+                            color: Theme.of(context).colorScheme.primary),
+                    ],
+                    onTap: () => _showDisease(
+                      d,
+                      nEx,
+                      nWo,
+                      d.id == selected,
+                    ),
+                  );
+                }(),
                 const SizedBox(height: 12),
               ],
           ],
         );
       },
     );
-  }
-
-  int _exerciseCountForDisease(String diseaseId) {
-    final exercises = ref.watch(exercisesProvider).valueOrNull ?? const <Exercise>[];
-    return exercises.where((e) => e.diseaseIds.contains(diseaseId)).length;
-  }
-
-  int _workoutCountForDisease(String diseaseId) {
-    final workouts = ref.watch(workoutsProvider).valueOrNull ?? const <Workout>[];
-    return workouts.where((w) => w.diseaseIds.contains(diseaseId)).length;
   }
 
   /// Selecciona el entrenamiento general y explica qué implica.
@@ -319,15 +329,17 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
   Widget _exercisesTab() {
     final sel = ref.watch(selectedDiseaseIdProvider);
     final stage = ref.watch(selectedDiseaseStageProvider);
+    final userEquipment = ref.watch(selectedEquipmentProvider);
     return Column(children: [
-      _filterRow(sel, stage),
+      _filterRow(sel, stage, userEquipment),
       Expanded(
         child: AsyncView(
           value: ref.watch(exercisesProvider),
           builder: (list) {
             final items = list
                 .where((e) => _match(e.name) || _match(e.description))
-                .where((e) => _exerciseMatchesFilter(e, sel, stage))
+                .where((e) =>
+                    _exerciseMatchesFilter(e, sel, stage, userEquipment))
                 .toList();
             if (items.isEmpty) {
               return const _Empty(
@@ -340,34 +352,25 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
               separatorBuilder: (_, __) => const SizedBox(height: 12),
               itemBuilder: (_, i) {
                 final e = items[i];
+                final stageText = DiseaseStage.parse(e.recommendedStage)?.label;
+                final meta = [
+                  if (e.durationSeconds > 0) formatMinutes(e.durationSeconds),
+                  difficultyLabel(e.difficulty),
+                  if (e.sets > 0 && e.reps > 0)
+                    '${e.sets}×${e.reps}'
+                  else ...[
+                    if (e.sets > 0) '${e.sets} series',
+                    if (e.reps > 0) '${e.reps} reps',
+                  ],
+                  if (stageText != null) stageText,
+                ].join(' · ');
                 return _ContentCard(
                   leading:
                       _Thumb(url: e.thumbnailUrl, icon: Icons.fitness_center),
                   title: e.name,
                   subtitle: e.description,
-                  chips: [
-                    if (e.durationSeconds > 0)
-                      InfoChip(
-                          label: formatMinutes(e.durationSeconds),
-                          icon: Icons.timer_outlined),
-                    InfoChip(
-                        label: difficultyLabel(e.difficulty),
-                        icon: Icons.bar_chart_rounded),
-                    if (e.sets > 0)
-                      InfoChip(label: '${e.sets} series', icon: Icons.repeat),
-                    if (e.reps > 0)
-                      InfoChip(
-                          label: '${e.reps} reps',
-                          icon: Icons.format_list_numbered),
-                    if (e.videoId != null)
-                      const InfoChip(
-                          label: 'Vídeo', icon: Icons.play_circle_outline),
-                    if (stage != null || e.recommendedStage != null)
-                      InfoChip(
-                          label:
-                              'Estadio: ${DiseaseStage.parse(e.recommendedStage)?.label ?? "Todos"}',
-                          icon: Icons.timeline_rounded),
-                  ],
+                  meta: meta,
+                  chips: const [],
                   onTap: () => _showExercise(e),
                 );
               },
@@ -447,20 +450,22 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
   Widget _workoutsTab() {
     final sel = ref.watch(selectedDiseaseIdProvider);
     final stage = ref.watch(selectedDiseaseStageProvider);
+    final userEquipment = ref.watch(selectedEquipmentProvider);
     final downloaded = ref.watch(offlineLibraryProvider).all();
     final exercises = ref.watch(exercisesProvider).valueOrNull ?? const <Exercise>[];
     final byId = {
       for (final e in exercises) e.id: e
     };
     return Column(children: [
-      _filterRow(sel, stage),
+      _filterRow(sel, stage, userEquipment),
       Expanded(
         child: AsyncView(
           value: ref.watch(workoutsProvider),
           builder: (list) {
             final items = list
                 .where((w) => _match(w.name) || _match(w.description))
-                .where((w) => _workoutMatchesFilter(w, sel, stage, byId))
+                .where((w) =>
+                    _workoutMatchesFilter(w, sel, stage, userEquipment, byId))
                 .toList();
             if (items.isEmpty) {
               return const _Empty(
@@ -473,31 +478,25 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
               separatorBuilder: (_, __) => const SizedBox(height: 12),
               itemBuilder: (_, i) {
                 final w = items[i];
+                final stageText = _workoutStageLabel(w, stage, byId);
+                final meta = [
+                  if (w.durationSeconds > 0) formatMinutes(w.durationSeconds),
+                  difficultyLabel(w.difficulty),
+                  '${w.items.length} ejercicios',
+                  if (stageText != 'Todos') stageText,
+                ].join(' · ');
                 return _ContentCard(
                   leading:
                       _Thumb(url: w.thumbnailUrl, icon: Icons.class_rounded),
                   title: w.name,
                   subtitle: w.description,
+                  meta: meta,
                   chips: [
-                    if (w.durationSeconds > 0)
-                      InfoChip(
-                          label: formatMinutes(w.durationSeconds),
-                          icon: Icons.timer_outlined),
-                    InfoChip(
-                        label: difficultyLabel(w.difficulty),
-                        icon: Icons.bar_chart_rounded),
-                    InfoChip(
-                        label: '${w.items.length} ejercicios',
-                        icon: Icons.fitness_center),
                     if (downloaded.containsKey(w.id))
                       InfoChip(
                           label: 'Descargada',
                           icon: Icons.download_done_rounded,
                           color: context.appColors.success),
-                    if (stage != null || w.recommendedStage != null)
-                      InfoChip(
-                          label: 'Estadio: ${_workoutStageLabel(w, stage, byId)}',
-                          icon: Icons.timeline_rounded),
                   ],
                   onTap: () => _showWorkout(w, byId),
                 );
@@ -512,35 +511,95 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
   bool _stageCompatible(String? contentStage, String? selectedStage) =>
       matchesStage(contentStage, selectedStage);
 
-  bool _exerciseMatchesFilter(Exercise e, String? selected, String? selectedStage) {
-    if (selected == null || selected == kGeneralTrainingId) return true;
-    if (_onlyMine && !e.diseaseIds.contains(selected)) return false;
-    if (_onlyMyStage && !_stageCompatible(e.recommendedStage, selectedStage)) {
+  bool _matchesSingleEquipment(List<String> equipment, String target) {
+    if (target == 'Sin material') {
+      return equipment.isEmpty || equipment.contains('Sin material');
+    }
+    return equipment.contains(target);
+  }
+
+  bool _exerciseMatchesFilter(
+    Exercise e,
+    String? selected,
+    String? selectedStage,
+    Set<String>? userEquipment,
+  ) {
+    final hasSpecificSelected =
+        selected != null && selected != kGeneralTrainingId;
+    if (hasSpecificSelected && _onlyMine && !e.diseaseIds.contains(selected)) {
+      return false;
+    }
+    if (_filterDiseaseId != null && !e.diseaseIds.contains(_filterDiseaseId)) {
+      return false;
+    }
+    if (hasSpecificSelected &&
+        _onlyMyStage &&
+        !_stageCompatible(e.recommendedStage, selectedStage)) {
+      return false;
+    }
+    if (userEquipment != null &&
+        _onlyMyEquipment &&
+        !matchesEquipment(e.equipment, userEquipment)) {
+      return false;
+    }
+    if (_filterEquipment != null &&
+        !_matchesSingleEquipment(e.equipment, _filterEquipment!)) {
       return false;
     }
     return true;
   }
 
-  // Verifica si una clase coincide con la condición y/o el estadio seleccionados.
+  // Verifica si una clase coincide con la condición, estadio y/o material.
   bool _workoutMatchesFilter(
-      Workout w, String? selected, String? selectedStage, Map<String, Exercise> byId) {
-    if (selected == null || selected == kGeneralTrainingId) return true;
-    if (_onlyMine && !w.diseaseIds.contains(selected)) return false;
-    if (!_onlyMyStage || selectedStage == null) return true;
-
-    // Si la clase define su propio estadio recomendado, usar ese.
-    if (w.recommendedStage != null) {
-      return _stageCompatible(w.recommendedStage, selectedStage);
+    Workout w,
+    String? selected,
+    String? selectedStage,
+    Set<String>? userEquipment,
+    Map<String, Exercise> byId,
+  ) {
+    final hasSpecificSelected =
+        selected != null && selected != kGeneralTrainingId;
+    if (hasSpecificSelected && _onlyMine && !w.diseaseIds.contains(selected)) {
+      return false;
+    }
+    if (_filterDiseaseId != null && !w.diseaseIds.contains(_filterDiseaseId)) {
+      return false;
     }
 
-    // Si no define estadio propio, revisar los estadios de sus ejercicios.
-    if (w.items.isEmpty) return true;
-    for (final item in w.items) {
-      final e = byId[item.exerciseId];
-      if (e == null) continue;
-      if (_stageCompatible(e.recommendedStage, selectedStage)) return true;
+    if (hasSpecificSelected && _onlyMyStage && selectedStage != null) {
+      if (w.recommendedStage != null) {
+        if (!_stageCompatible(w.recommendedStage, selectedStage)) return false;
+      } else if (w.items.isNotEmpty) {
+        final anyStageOk = w.items.any((item) {
+          final e = byId[item.exerciseId];
+          return e != null && _stageCompatible(e.recommendedStage, selectedStage);
+        });
+        if (!anyStageOk) return false;
+      }
     }
-    return false;
+
+    if (userEquipment != null && _onlyMyEquipment && w.items.isNotEmpty) {
+      final allEquipOk = w.items.every((item) {
+        final e = byId[item.exerciseId];
+        return e == null || matchesEquipment(e.equipment, userEquipment);
+      });
+      if (!allEquipOk) return false;
+    }
+
+    if (_filterEquipment != null) {
+      if (w.items.isEmpty) {
+        if (_filterEquipment != 'Sin material') return false;
+      } else {
+        final anyMatch = w.items.any((item) {
+          final e = byId[item.exerciseId];
+          return e != null &&
+              _matchesSingleEquipment(e.equipment, _filterEquipment!);
+        });
+        if (!anyMatch) return false;
+      }
+    }
+
+    return true;
   }
 
   String _workoutStageLabel(Workout w, String? stage, Map<String, Exercise> byId) {
@@ -561,39 +620,137 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
     return 'Mixto';
   }
 
-  // ───────────── Método para mostrar detalles de la workout ─────────────
+  // ───────────── Detalle de clase ─────────────
   void _showWorkout(Workout w, Map<String, Exercise> byId) {
-    // Navegar o mostrar el detalle de la workout
-    // Por ahora, solo mostramos un SnackBar con el nombre
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Clase: ${w.name}')),
+    final t = Theme.of(context).textTheme;
+    final c = Theme.of(context).colorScheme;
+    final stage = ref.read(selectedDiseaseStageProvider);
+    final stageText = _workoutStageLabel(w, stage, byId);
+
+    // Construye el DailyPick para poder reproducirla desde el reproductor.
+    final videoIds = <String>[];
+    final partNames = <String>[];
+    var sumSeconds = 0;
+    if (w.videoId != null) {
+      videoIds.add(w.videoId!);
+      partNames.add(w.name);
+      sumSeconds = w.durationSeconds;
+    } else {
+      for (final item in w.items) {
+        final e = byId[item.exerciseId];
+        if (e == null || e.videoId == null) continue;
+        videoIds.add(e.videoId!);
+        partNames.add(e.name);
+        sumSeconds += item.seconds ?? e.durationSeconds;
+      }
+    }
+
+    final pick = videoIds.isEmpty
+        ? null
+        : DailyPick(
+            kind: 'workout',
+            id: w.id,
+            name: w.name,
+            description: w.description,
+            durationSeconds:
+                w.durationSeconds > 0 ? w.durationSeconds : sumSeconds,
+            videoIds: videoIds,
+            partNames: partNames,
+          );
+
+    _sheet(
+      Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(w.name,
+            style: t.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
+        const SizedBox(height: 8),
+        Text(
+          [
+            if (w.durationSeconds > 0) formatMinutes(w.durationSeconds),
+            difficultyLabel(w.difficulty),
+            '${w.items.length} ejercicios',
+            'Estadio: $stageText',
+          ].join(' · '),
+          style: t.bodySmall?.copyWith(
+            color: c.onSurfaceVariant,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        if (w.description.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          Text(w.description,
+              style: t.bodyLarge?.copyWith(color: c.onSurfaceVariant)),
+        ],
+        if (w.items.isNotEmpty) ...[
+          const SizedBox(height: 20),
+          Text('Ejercicios de la clase',
+              style: t.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
+          const SizedBox(height: 8),
+          for (var i = 0; i < w.items.length; i++)
+            () {
+              final item = w.items[i];
+              final e = byId[item.exerciseId];
+              final sec = item.seconds ?? e?.durationSeconds ?? 0;
+              final reps = item.reps ?? e?.reps ?? 0;
+              final sub = [
+                if (sec > 0) formatMinutes(sec),
+                if (reps > 0) '$reps reps',
+                if (e?.recommendedStage != null)
+                  DiseaseStage.parse(e!.recommendedStage)?.label ??
+                      e.recommendedStage!,
+              ].join(' · ');
+              return ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: CircleAvatar(
+                  radius: 14,
+                  backgroundColor: c.primaryContainer,
+                  child: Text(
+                    '${i + 1}',
+                    style: t.labelSmall?.copyWith(
+                      color: c.onPrimaryContainer,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                title: Text(
+                  e?.name ?? item.exerciseId,
+                  style: t.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+                ),
+                subtitle: sub.isEmpty ? null : Text(sub),
+              );
+            }(),
+        ],
+      ]),
+      footer: FilledButton.icon(
+        onPressed: pick == null
+            ? null
+            : () {
+                Navigator.of(context).pop();
+                context.push('/play', extra: pick);
+              },
+        icon: const Icon(Icons.play_arrow_rounded),
+        label: Text(
+          pick == null ? 'Sin vídeo disponible aún' : 'Empezar clase',
+        ),
+      ),
     );
   }
 
   // ───────────── Utilidades ─────────────
-  Widget _filterRow(String? sel, String? stage) {
-    if (sel == null) return const SizedBox.shrink();
-    // Con entrenamiento general no hay condición que filtrar.
-    if (sel == kGeneralTrainingId) {
-      return const Padding(
-        padding: EdgeInsets.fromLTRB(20, 12, 20, 0),
-        child: Align(
-          alignment: Alignment.centerLeft,
-          child: InfoChip(
-            label: kGeneralTrainingLabel,
-            icon: Icons.all_inclusive_rounded,
-          ),
-        ),
-      );
-    }
-    final name = ref
-            .watch(diseasesProvider)
-            .valueOrNull
-            ?.where((d) => d.id == sel)
-            .firstOrNull
-            ?.name ??
-        'mi condición';
-    final stageLabel = DiseaseStage.parse(stage)?.label;
+  Widget _filterRow(
+      String? sel, String? stage, Set<String>? userEquipment) {
+    final diseases = ref.watch(diseasesProvider).valueOrNull ?? const <Disease>[];
+    final hasSpecificSelected = sel != null && sel != kGeneralTrainingId;
+    final name = hasSpecificSelected
+        ? (diseases.where((d) => d.id == sel).firstOrNull?.name ??
+            'mi condición')
+        : null;
+    final stageLabel =
+        hasSpecificSelected ? DiseaseStage.parse(stage)?.label : null;
+    final filterDiseaseName = _filterDiseaseId == null
+        ? null
+        : diseases.where((d) => d.id == _filterDiseaseId).firstOrNull?.name;
+
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
       child: Align(
@@ -602,17 +759,83 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
           spacing: 8,
           runSpacing: 8,
           children: [
-            FilterChip(
-              label: Text('Solo para $name'),
-              selected: _onlyMine,
-              onSelected: (v) => setState(() => _onlyMine = v),
-            ),
+            if (sel == kGeneralTrainingId)
+              const InfoChip(
+                label: kGeneralTrainingLabel,
+                icon: Icons.all_inclusive_rounded,
+              ),
+            if (name != null)
+              FilterChip(
+                label: Text('Solo para $name'),
+                selected: _onlyMine,
+                onSelected: (v) => setState(() {
+                  _onlyMine = v;
+                  if (v) _filterDiseaseId = null;
+                }),
+              ),
             if (stageLabel != null)
               FilterChip(
                 label: Text('Solo para mi estadio ($stageLabel)'),
                 selected: _onlyMyStage,
                 onSelected: (v) => setState(() => _onlyMyStage = v),
               ),
+            if (userEquipment != null)
+              FilterChip(
+                label: const Text('Con mi material'),
+                selected: _onlyMyEquipment,
+                onSelected: (v) => setState(() => _onlyMyEquipment = v),
+              ),
+            if (diseases.isNotEmpty && (!hasSpecificSelected || !_onlyMine))
+              PopupMenuButton<String?>(
+                tooltip: 'Filtrar por enfermedad',
+                onSelected: (v) => setState(() => _filterDiseaseId = v),
+                itemBuilder: (_) => [
+                  const PopupMenuItem<String?>(
+                    value: null,
+                    child: Text('Todas las enfermedades'),
+                  ),
+                  for (final d in diseases)
+                    PopupMenuItem<String?>(
+                      value: d.id,
+                      child: Text(d.name),
+                    ),
+                ],
+                child: Chip(
+                  avatar: const Icon(Icons.healing_outlined, size: 18),
+                  label: Text(filterDiseaseName ?? 'Enfermedad: Todas'),
+                  deleteIcon: _filterDiseaseId == null
+                      ? null
+                      : const Icon(Icons.close, size: 16),
+                  onDeleted: _filterDiseaseId == null
+                      ? null
+                      : () => setState(() => _filterDiseaseId = null),
+                ),
+              ),
+            PopupMenuButton<String?>(
+              tooltip: 'Filtrar por material',
+              onSelected: (v) => setState(() => _filterEquipment = v),
+              itemBuilder: (_) => [
+                const PopupMenuItem<String?>(
+                  value: null,
+                  child: Text('Todo el material'),
+                ),
+                for (final eq in kEquipmentOptions)
+                  PopupMenuItem<String?>(
+                    value: eq,
+                    child: Text(eq),
+                  ),
+              ],
+              child: Chip(
+                avatar: const Icon(Icons.fitness_center_outlined, size: 18),
+                label: Text(_filterEquipment ?? 'Material: Todos'),
+                deleteIcon: _filterEquipment == null
+                    ? null
+                    : const Icon(Icons.close, size: 16),
+                onDeleted: _filterEquipment == null
+                    ? null
+                    : () => setState(() => _filterEquipment = null),
+              ),
+            ),
           ],
         ),
       ),
@@ -672,10 +895,12 @@ class _ContentCard extends StatelessWidget {
     required this.subtitle,
     required this.chips,
     required this.onTap,
+    this.meta,
     this.highlighted = false,
   });
   final Widget leading;
   final String title, subtitle;
+  final String? meta;
   final List<Widget> chips;
   final VoidCallback onTap;
   final bool highlighted;
@@ -713,8 +938,18 @@ class _ContentCard extends StatelessWidget {
                           style:
                               t.bodySmall?.copyWith(color: c.onSurfaceVariant)),
                     ],
+                    if (meta != null && meta!.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        meta!,
+                        style: t.labelMedium?.copyWith(
+                          color: c.onSurfaceVariant,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
                     if (chips.isNotEmpty) ...[
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 8),
                       Wrap(spacing: 6, runSpacing: 6, children: chips),
                     ],
                   ]),
@@ -839,15 +1074,13 @@ class _VideoSection extends ConsumerWidget {
 
     return ClipRRect(
       borderRadius: BorderRadius.circular(16),
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: maxHeight),
-        child: ColoredBox(
-          color: Theme.of(context).colorScheme.surfaceContainerHighest,
-          child: AppVideoPlayer(
-            key: ValueKey(video.downloadUrl),
-            url: video.downloadUrl,
-            forceAspectRatio: 16 / 9,
-          ),
+      child: ColoredBox(
+        color: Theme.of(context).colorScheme.surfaceContainerHighest,
+        child: AppVideoPlayer(
+          key: ValueKey(video.downloadUrl),
+          url: video.downloadUrl,
+          forceAspectRatio: 16 / 9,
+          maxHeight: maxHeight,
         ),
       ),
     );

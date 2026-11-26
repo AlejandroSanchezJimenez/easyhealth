@@ -40,15 +40,15 @@ class HomePage extends ConsumerWidget {
                 child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('KINEO',
-                          style: t.labelMedium?.copyWith(
-                              color: c.primary,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 1.6)),
-                      const SizedBox(height: 2),
                       Text(name.isEmpty ? 'Hola' : 'Hola, $name',
                           style: t.headlineSmall
                               ?.copyWith(fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Tu sesión terapéutica de hoy',
+                        style: t.bodyMedium
+                            ?.copyWith(color: c.onSurfaceVariant),
+                      ),
                     ]),
               ),
               const UserAvatar(radius: 22),
@@ -61,7 +61,8 @@ class HomePage extends ConsumerWidget {
             ],
 
             const _StreakCard(),
-            const _NotificationTestCard(),
+            // Solo para debug: tarjeta de prueba de notificaciones.
+            // const _NotificationTestCard(),
             const SizedBox(height: 20),
             const _DailyCard(),
 
@@ -155,6 +156,7 @@ class _StreakCard extends ConsumerWidget {
   }
 }
 
+/*
 /// Botón temporal para verificar los cuatro avisos del día sin esperar a sus
 /// horas. Se quitará cuando se valide el tono y la programación.
 class _NotificationTestCard extends ConsumerWidget {
@@ -199,6 +201,7 @@ class _NotificationTestCard extends ConsumerWidget {
     );
   }
 }
+*/
 
 class _DayDot extends StatelessWidget {
   const _DayDot({required this.done, required this.isToday});
@@ -305,30 +308,34 @@ class _DailyCard extends ConsumerWidget {
                     style: t.bodyMedium?.copyWith(color: c.onSurfaceVariant));
               }
               final done = doneToday.contains(pick.key);
+              final meta = [
+                pick.isWorkout ? 'Clase' : 'Ejercicio',
+                if (pick.isSequence) '${pick.videoIds.length} vídeos',
+                if (pick.durationSeconds > 0)
+                  formatMinutes(pick.durationSeconds),
+              ].join(' · ');
               return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Wrap(spacing: 8, runSpacing: 8, children: [
-                      InfoChip(
-                          label: pick.isWorkout ? 'Clase' : 'Ejercicio',
-                          icon: pick.isWorkout
-                              ? Icons.class_outlined
-                              : Icons.fitness_center),
-                      if (pick.isSequence)
-                        InfoChip(
-                            label: '${pick.videoIds.length} vídeos',
-                            icon: Icons.playlist_play),
-                      if (pick.durationSeconds > 0)
-                        InfoChip(
-                            label: formatMinutes(pick.durationSeconds),
-                            icon: Icons.timer_outlined),
-                      if (done)
-                        InfoChip(
-                            label: 'Completado hoy',
-                            icon: Icons.check_circle,
-                            color: context.appColors.success),
-                    ]),
-                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            meta,
+                            style: t.labelMedium?.copyWith(
+                              color: c.onSurfaceVariant,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        if (done)
+                          InfoChip(
+                              label: 'Completado hoy',
+                              icon: Icons.check_circle,
+                              color: context.appColors.success),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
                     Text(pick.name,
                         style: t.titleMedium
                             ?.copyWith(fontWeight: FontWeight.w800)),

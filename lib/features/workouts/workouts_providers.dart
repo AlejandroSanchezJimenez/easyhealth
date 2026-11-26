@@ -8,6 +8,7 @@ import '../../shared/data/content_repository.dart';
 import '../auth/auth_providers.dart';
 import '../diseases/selected_disease_provider.dart';
 import '../exercises/exercises_providers.dart';
+import '../profile/equipment_provider.dart';
 import '../streak/streak_providers.dart';
 import 'domain/daily_pick.dart';
 import 'domain/daily_workout_generator.dart';
@@ -59,6 +60,7 @@ final dailyPickProvider =
 
   final exercisesById = {for (final e in exercises) e.id: e};
   final selectedStage = ref.watch(selectedDiseaseStageProvider);
+  final userEquipment = ref.watch(selectedEquipmentProvider);
   final filterByStage =
       diseaseId != kGeneralTrainingId && selectedStage != null;
 
@@ -72,15 +74,23 @@ final dailyPickProvider =
     }
 
     if (w.videoId != null) {
-      // Si la clase tiene vídeo propio pero no declara estadio, comprobar que
-      // ninguno de sus ejercicios pertenezca a otro estadio distinto al del usuario.
-      if (filterByStage && w.recommendedStage == null) {
-        final hasIncompatibleExercise = w.items.any((item) {
-          final e = exercisesById[item.exerciseId];
-          return e != null && !matchesStage(e.recommendedStage, selectedStage);
-        });
-        if (hasIncompatibleExercise) continue;
-      }
+      // Si la clase tiene vídeo propio, comprobar que ninguno de sus ejercicios
+      // pertenezca a otro estadio ni requiera material del que no dispone el usuario.
+      final hasIncompatibleExercise = w.items.any((item) {
+        final e = exercisesById[item.exerciseId];
+        if (e == null) return false;
+        if (filterByStage &&
+            w.recommendedStage == null &&
+            !matchesStage(e.recommendedStage, selectedStage)) {
+          return true;
+        }
+        if (userEquipment != null &&
+            !matchesEquipment(e.equipment, userEquipment)) {
+          return true;
+        }
+        return false;
+      });
+      if (hasIncompatibleExercise) continue;
 
       candidates['workout:${w.id}'] = DailyPick(
         kind: 'workout',
@@ -95,7 +105,7 @@ final dailyPickProvider =
     }
 
     // Sin vídeo propio: se encadenan los de sus ejercicios, respetando el orden
-    // de la clase. Los ejercicios sin vídeo, inexistentes o de otro estadio se omiten.
+    // de la clase. Los ejercicios sin vídeo, de otro estadio o sin material se omiten.
     final videoIds = <String>[];
     final partNames = <String>[];
     var sumSeconds = 0;
@@ -103,6 +113,10 @@ final dailyPickProvider =
       final e = exercisesById[item.exerciseId];
       if (e == null || e.videoId == null) continue;
       if (filterByStage && !matchesStage(e.recommendedStage, selectedStage)) {
+        continue;
+      }
+      if (userEquipment != null &&
+          !matchesEquipment(e.equipment, userEquipment)) {
         continue;
       }
       videoIds.add(e.videoId!);

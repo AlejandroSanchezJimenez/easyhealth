@@ -2,102 +2,213 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../../shared/models/content_status.dart';
+import '../../../../core/utils/search_utils.dart';
 import '../../../../shared/widgets/async_view.dart';
+import '../../../../shared/widgets/info_chip.dart';
+import '../../../auth/auth_providers.dart';
+import '../../../auth/domain/app_user.dart';
 import '../../../diseases/diseases_providers.dart';
 import '../../../exercises/domain/exercise.dart';
 import '../../../exercises/exercises_providers.dart';
+import '../../../profile/equipment_provider.dart';
+import '../widgets/content_actions.dart';
 import '../widgets/status_chip.dart';
+import '../widgets/teacher_search_field.dart';
 
-class TeacherExercisesPage extends ConsumerWidget {
+class TeacherExercisesPage extends ConsumerStatefulWidget {
   const TeacherExercisesPage({super.key});
 
-  Future<void> _setStatus(WidgetRef ref, Exercise e, ContentStatus s) async {
-    await ref.read(exerciseRemoteProvider).setStatus(e.id, s);
+  @override
+  ConsumerState<TeacherExercisesPage> createState() =>
+      _TeacherExercisesPageState();
+}
+
+class _TeacherExercisesPageState extends ConsumerState<TeacherExercisesPage> {
+  final _query = TextEditingController();
+  String? _filterDiseaseId;
+  String? _filterEquipment;
+
+  @override
+  void dispose() {
+    _query.dispose();
+    super.dispose();
   }
 
-  Future<void> _confirmDelete(
-      BuildContext context, WidgetRef ref, Exercise e) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Eliminar «${e.name}»'),
-        content: const Text(
-          'Esta acción eliminará el ejercicio de forma permanente y no se puede deshacer.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(ctx).colorScheme.error,
-              foregroundColor: Theme.of(ctx).colorScheme.onError,
-            ),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Eliminar'),
-          ),
-        ],
-      ),
-    );
-    if (ok != true) return;
-    try {
-      await ref.read(exerciseRemoteProvider).delete(e.id);
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('«${e.name}» eliminado')),
-        );
-      }
-    } catch (err) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('No se pudo eliminar: $err')),
-        );
-      }
+  bool _matchesEquipmentFilter(List<String> equipment, String target) {
+    if (target == 'Sin material') {
+      return equipment.isEmpty || equipment.contains('Sin material');
     }
+    return equipment.contains(target);
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final async = ref.watch(allExercisesProvider);
     final diseases = ref.watch(allDiseasesProvider).valueOrNull ?? const [];
     final diseaseName = {for (final d in diseases) d.id: d.name};
+    final isAdmin = ref.watch(currentUserProvider)?.role == UserRole.admin;
+    final q = _query.text.trim();
 
     return Scaffold(
       body: AsyncView(
         value: async,
         builder: (list) {
           if (list.isEmpty) {
-            return const Center(child: Text('No hay ejercicios. Crea el primero.'));
+            return const Center(
+                child: Text('No hay ejercicios. Crea el primero.'));
           }
-          return ListView.separated(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 88),
-            itemCount: list.length,
-            separatorBuilder: (_, __) => const SizedBox(height: 8),
-            itemBuilder: (_, i) {
-              final e = list[i];
-              final enf = e.diseaseIds
-                  .map((id) => diseaseName[id] ?? id)
-                  .join(', ');
-              return Card(
-                child: ListTile(
-                  title: Text(e.name, style: const TextStyle(fontWeight: FontWeight.w700)),
-                  subtitle: Text(
-                    [
-                      if (enf.isNotEmpty) enf,
-                      '${e.durationSeconds}s · dif. ${e.difficulty}',
-                      if (e.videoId != null) '🎬 vídeo',
-                    ].join(' · '),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
+          final filtered = list.where((e) {
+            if (_filterDiseaseId != null &&
+                !e.diseaseIds.contains(_filterDiseaseId)) {
+              return false;
+            }
+            if (_filterEquipment != null &&
+                !_matchesEquipmentFilter(e.equipment, _filterEquipment!)) {
+              return false;
+            }
+            if (q.isEmpty) return true;
+            final enf =
+                e.diseaseIds.map((id) => diseaseName[id] ?? id).join(' ');
+            return containsNormalized(e.name, q) ||
+                containsNormalized(e.description, q) ||
+                containsNormalized(enf, q);
+          }).toList();
+
+          return Column(
+            children: [
+              TeacherSearchField(
+                controller: _query,
+                hintText: 'Buscar ejercicio o enfermedad...',
+                onChanged: (_) => setState(() {}),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      if (diseases.isNotEmpty)
+                        PopupMenuButton<String?>(
+                          tooltip: 'Filtrar por enfermedad',
+                          onSelected: (v) =>
+                              setState(() => _filterDiseaseId = v),
+                          itemBuilder: (_) => [
+                            const PopupMenuItem<String?>(
+                              value: null,
+                              child: Text('Todas las enfermedades'),
+                            ),
+                            for (final d in diseases)
+                              PopupMenuItem<String?>(
+                                value: d.id,
+                                child: Text(d.name),
+                              ),
+                          ],
+                          child: Chip(
+                            avatar:
+                                const Icon(Icons.healing_outlined, size: 18),
+                            label: Text(_filterDiseaseId == null
+                                ? 'Enfermedad: Todas'
+                                : (diseaseName[_filterDiseaseId] ??
+                                    'Enfermedad')),
+                            deleteIcon: _filterDiseaseId == null
+                                ? null
+                                : const Icon(Icons.close, size: 16),
+                            onDeleted: _filterDiseaseId == null
+                                ? null
+                                : () =>
+                                    setState(() => _filterDiseaseId = null),
+                          ),
+                        ),
+                      PopupMenuButton<String?>(
+                        tooltip: 'Filtrar por material',
+                        onSelected: (v) =>
+                            setState(() => _filterEquipment = v),
+                        itemBuilder: (_) => [
+                          const PopupMenuItem<String?>(
+                            value: null,
+                            child: Text('Todo el material'),
+                          ),
+                          for (final eq in kEquipmentOptions)
+                            PopupMenuItem<String?>(
+                              value: eq,
+                              child: Text(eq),
+                            ),
+                        ],
+                        child: Chip(
+                          avatar: const Icon(Icons.fitness_center_outlined,
+                              size: 18),
+                          label: Text(_filterEquipment ?? 'Material: Todos'),
+                          deleteIcon: _filterEquipment == null
+                              ? null
+                              : const Icon(Icons.close, size: 16),
+                          onDeleted: _filterEquipment == null
+                              ? null
+                              : () => setState(() => _filterEquipment = null),
+                        ),
+                      ),
+                    ],
                   ),
-                  trailing: StatusChip(status: e.status),
-                  onTap: () => context.push('/teacher/exercises/${e.id}'),
-                  onLongPress: () => _showActions(context, ref, e),
                 ),
-              );
-            },
+              ),
+              Expanded(
+                child: filtered.isEmpty
+                    ? Center(
+                        child: Text(
+                          'Ningún ejercicio coincide con los filtros actuales.',
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      )
+                    : ListView.separated(
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 88),
+                        itemCount: filtered.length,
+                        separatorBuilder: (_, __) => const SizedBox(height: 8),
+                        itemBuilder: (_, i) {
+                          final e = filtered[i];
+                          final enf = e.diseaseIds
+                              .map((id) => diseaseName[id] ?? id)
+                              .join(', ');
+                          void openActions() =>
+                              _openActions(context, ref, e, isAdmin);
+                          return Card(
+                            child: ListTile(
+                              title: Text(e.name,
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w700)),
+                              subtitle: Text(
+                                [
+                                  if (enf.isNotEmpty) enf,
+                                  if (e.durationSeconds > 0)
+                                    formatMinutes(e.durationSeconds),
+                                  difficultyLabel(e.difficulty),
+                                  if (e.videoId != null) 'Con vídeo',
+                                ].join(' · '),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  StatusChip(status: e.status),
+                                  IconButton(
+                                    icon: const Icon(Icons.more_vert),
+                                    tooltip: 'Acciones',
+                                    onPressed: openActions,
+                                  ),
+                                ],
+                              ),
+                              onTap: () =>
+                                  context.push('/teacher/exercises/${e.id}'),
+                              onLongPress: openActions,
+                            ),
+                          );
+                        },
+                      ),
+              ),
+            ],
           );
         },
       ),
@@ -109,60 +220,16 @@ class TeacherExercisesPage extends ConsumerWidget {
     );
   }
 
-  void _showActions(BuildContext context, WidgetRef ref, Exercise e) {
-    showModalBottomSheet(
+  void _openActions(
+      BuildContext context, WidgetRef ref, Exercise e, bool isAdmin) {
+    showContentActionsSheet(
       context: context,
-      builder: (ctx) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          ListTile(
-            leading: const Icon(Icons.edit_outlined),
-            title: const Text('Editar'),
-            onTap: () {
-              Navigator.pop(ctx);
-              context.push('/teacher/exercises/${e.id}');
-            },
-          ),
-          if (e.status != ContentStatus.published)
-            ListTile(
-              leading: const Icon(Icons.publish_outlined),
-              title: const Text('Publicar'),
-              onTap: () async {
-                Navigator.pop(ctx);
-                await _setStatus(ref, e, ContentStatus.published);
-              },
-            ),
-          if (e.status == ContentStatus.published)
-            ListTile(
-              leading: const Icon(Icons.unpublished_outlined),
-              title: const Text('Pasar a borrador'),
-              onTap: () async {
-                Navigator.pop(ctx);
-                await _setStatus(ref, e, ContentStatus.draft);
-              },
-            ),
-          if (e.status != ContentStatus.archived)
-            ListTile(
-              leading: const Icon(Icons.archive_outlined),
-              title: const Text('Archivar'),
-              onTap: () async {
-                Navigator.pop(ctx);
-                await _setStatus(ref, e, ContentStatus.archived);
-              },
-            ),
-          ListTile(
-            leading: Icon(Icons.delete_outline,
-                color: Theme.of(context).colorScheme.error),
-            title: Text(
-              'Eliminar',
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
-            ),
-            onTap: () {
-              Navigator.pop(ctx);
-              _confirmDelete(context, ref, e);
-            },
-          ),
-        ]),
-      ),
+      title: e.name,
+      status: e.status,
+      canDelete: isAdmin,
+      onEdit: () => context.push('/teacher/exercises/${e.id}'),
+      onSetStatus: (s) => ref.read(exerciseRemoteProvider).setStatus(e.id, s),
+      onDelete: () => ref.read(exerciseRemoteProvider).delete(e.id),
     );
   }
 }

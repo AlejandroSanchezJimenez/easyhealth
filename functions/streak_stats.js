@@ -27,8 +27,9 @@ function asDate(key) {
 /**
  * @param {Object<string, number>} secondsByDay  clave de día -> segundos
  * @param {Date} today
+ * @param {string} [referenceDateKey]  dateKey local del cliente (yyyy-MM-dd)
  */
-function computeStats(secondsByDay, today) {
+function computeStats(secondsByDay, today, referenceDateKey) {
   const days = Object.keys(secondsByDay).sort();
   if (days.length === 0) {
     return {
@@ -48,9 +49,13 @@ function computeStats(secondsByDay, today) {
     if (run > longest) longest = run;
   }
 
-  // La racha sigue viva si el último día fue hoy o ayer.
+  // La racha sigue viva si el último día fue hoy o ayer (respetando la fecha local si se provee).
+  const todayKey =
+    typeof referenceDateKey === "string" && /^\d{4}-\d{2}-\d{2}$/.test(referenceDateKey)
+      ? referenceDateKey
+      : dateKey(today);
   const gapToToday =
-    (asDate(dateKey(today)) - asDate(days[days.length - 1])) / 86400000;
+    (asDate(todayKey) - asDate(days[days.length - 1])) / 86400000;
   let current = 0;
   if (gapToToday <= 1) {
     current = 1;

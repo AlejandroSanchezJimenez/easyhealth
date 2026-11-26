@@ -66,6 +66,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         await repo.signIn(_email.text.trim(), _pass.text);
       }
     } catch (e) {
+      if (!mounted) return;
       setState(() => _error = _friendly(e));
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -85,6 +86,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
           content: Text('Te hemos enviado un email para restablecerla.')));
     } catch (e) {
+      if (!mounted) return;
       setState(() => _error = _friendly(e));
     }
   }

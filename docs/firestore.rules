@@ -55,8 +55,14 @@ service cloud.firestore {
     match /userProfiles/{uid} {
       allow read: if signedIn();
 
-      // Cada uno escribe SOLO el suyo.
-      allow write: if isOwner(uid);
+      // Cada uno escribe SOLO el suyo, con esquema restringido.
+      allow create, update: if isOwner(uid)
+        && request.resource.data.keys().hasOnly(['displayName', 'photoUrl', 'updatedAt'])
+        && isNullOrString(request.resource.data.get('displayName', null))
+        && isNullOrString(request.resource.data.get('photoUrl', null))
+        && request.resource.data.updatedAt == request.time;
+
+      allow delete: if false;
     }
 
 
@@ -76,9 +82,21 @@ service cloud.firestore {
 
       // Solo puedes crear códigos que apunten a TI.
       allow create: if signedIn()
-        && request.resource.data.uid == request.auth.uid;
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['uid', 'displayName', 'photoUrl', 'createdAt'])
+        && isNullOrString(request.resource.data.get('displayName', null))
+        && isNullOrString(request.resource.data.get('photoUrl', null))
+        && request.resource.data.createdAt == request.time;
 
-      allow update, delete: if signedIn()
+      allow update: if signedIn()
+        && resource.data.uid == request.auth.uid
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['displayName', 'photoUrl'])
+        && isNullOrString(request.resource.data.get('displayName', null))
+        && isNullOrString(request.resource.data.get('photoUrl', null));
+
+      allow delete: if signedIn()
         && resource.data.uid == request.auth.uid;
     }
 
@@ -106,6 +124,9 @@ service cloud.firestore {
             .hasOnly(['displayName', 'photoUrl', 'updatedAt'])
         && isNullOrString(
           request.resource.data.get('displayName', null)
+        )
+        && isNullOrString(
+          request.resource.data.get('photoUrl', null)
         )
         && request.resource.data.updatedAt == request.time;
 
@@ -169,8 +190,9 @@ service cloud.firestore {
         // `requestedBy == request.auth.uid` impide que un tercero fabrique una
         // solicitud "de parte de" otro: solo puedes iniciar tú.
         allow create: if signedIn()
+          && (isOwner(uid) || friendId == request.auth.uid)
           && request.resource.data.requestedBy == request.auth.uid
-          && request.resource.data.status in ['pending', 'accepted']
+          && request.resource.data.status == 'pending'
           && request.resource.data.keys().hasOnly(
                ['status', 'requestedBy', 'displayName', 'photoUrl', 'createdAt']);
 
@@ -183,8 +205,9 @@ service cloud.firestore {
         // del otro. Sin el segundo término, aceptar rompería.
         //
         // Solo se permite pasar a 'accepted' y tocar estado/fecha/nombre/foto.
-        // No se puede reescribir requestedBy ni adjudicarse una ajena.
+        // No se puede reescribir requestedBy ni auto-aceptar la propia solicitud.
         allow update: if (isOwner(uid) || friendId == request.auth.uid)
+          && resource.data.requestedBy != request.auth.uid
           && request.resource.data.status == 'accepted'
           && request.resource.data.diff(resource.data).affectedKeys()
                .hasOnly(['status', 'acceptedAt', 'displayName', 'photoUrl']);

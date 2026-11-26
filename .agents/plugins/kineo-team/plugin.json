@@ -1,0 +1,11 @@
+{
+  "name": "kineo-team",
+  "displayName": "Kineo Agent Team",
+  "version": "1.0.0",
+  "description": "Equipo multi-agente (Orquestador, Flutter Expert, Firebase Expert y QA Reviewer) adaptado a la arquitectura y reglas de Kineo/EasyHealth.",
+  "suggestedPrompts": [
+    "Usa el equipo kineo-team para implementar una nueva funcionalidad manteniendo coherencia Flutter + Firebase",
+    "Pide a firebase-expert y qa-reviewer que auditen los permisos de borrado en docs/firestore.rules",
+    "Coordina con el orquestador un refactor de UI y tests en Flutter"
+  ]
+}

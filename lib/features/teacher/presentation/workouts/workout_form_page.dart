@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../../core/providers.dart';
+import '../../../../core/utils/search_utils.dart';
 import '../../../../shared/models/content_status.dart';
 import '../../../../shared/widgets/async_view.dart';
 import '../../../auth/auth_providers.dart';
@@ -30,8 +31,8 @@ class _WorkoutFormPageState extends ConsumerState<WorkoutFormPage> {
   final _name = TextEditingController();
   final _desc = TextEditingController();
   final _duration = TextEditingController(text: '0');
-  final _difficulty = TextEditingController(text: '1');
   final _diseaseQuery = TextEditingController();
+  int _difficulty = 1;
   final Set<String> _diseaseIds = {};
   final List<WorkoutItem> _items = [];
 
@@ -70,7 +71,7 @@ class _WorkoutFormPageState extends ConsumerState<WorkoutFormPage> {
       _name.text = w.name;
       _desc.text = w.description;
       _duration.text = '${w.durationSeconds}';
-      _difficulty.text = '${w.difficulty}';
+      _difficulty = w.difficulty.clamp(1, 3);
       _diseaseIds
         ..clear()
         ..addAll(w.diseaseIds);
@@ -88,7 +89,6 @@ class _WorkoutFormPageState extends ConsumerState<WorkoutFormPage> {
     _name.dispose();
     _desc.dispose();
     _duration.dispose();
-    _difficulty.dispose();
     _diseaseQuery.dispose();
     super.dispose();
   }
@@ -114,13 +114,13 @@ class _WorkoutFormPageState extends ConsumerState<WorkoutFormPage> {
       builder: (ctx) {
         return StatefulBuilder(
           builder: (ctx, setModal) {
-            final q = query.text.trim().toLowerCase();
+            final q = query.text.trim();
             final visible = q.isEmpty
                 ? usable
                 : usable
                     .where((e) =>
-                        e.name.toLowerCase().contains(q) ||
-                        e.description.toLowerCase().contains(q))
+                        containsNormalized(e.name, q) ||
+                        containsNormalized(e.description, q))
                     .toList();
             return DraggableScrollableSheet(
               expand: false,
@@ -296,7 +296,7 @@ class _WorkoutFormPageState extends ConsumerState<WorkoutFormPage> {
               name: name,
               description: _desc.text.trim(),
               durationSeconds: int.tryParse(_duration.text) ?? 0,
-              difficulty: int.tryParse(_difficulty.text) ?? 1,
+              difficulty: _difficulty,
               videoId: videoId,
               items: List.of(_items),
               diseaseIds: _diseaseIds.toList(),
@@ -351,23 +351,25 @@ class _WorkoutFormPageState extends ConsumerState<WorkoutFormPage> {
             decoration: const InputDecoration(labelText: 'Descripción'),
           ),
           const SizedBox(height: 14),
-          Row(children: [
-            Expanded(
-              child: TextField(
-                controller: _duration,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Duración total (seg)'),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: TextField(
-                controller: _difficulty,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Dificultad (1-3)'),
-              ),
-            ),
-          ]),
+          TextField(
+            controller: _duration,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(labelText: 'Duración total (seg)'),
+          ),
+          const SizedBox(height: 14),
+          Text('Dificultad', style: Theme.of(context).textTheme.titleSmall),
+          const SizedBox(height: 8),
+          SegmentedButton<int>(
+            segments: const [
+              ButtonSegment(value: 1, label: Text('Fácil')),
+              ButtonSegment(value: 2, label: Text('Media')),
+              ButtonSegment(value: 3, label: Text('Difícil')),
+            ],
+            selected: {_difficulty},
+            onSelectionChanged: _busy
+                ? null
+                : (s) => setState(() => _difficulty = s.first),
+          ),
           const SizedBox(height: 14),
           DropdownButtonFormField<String?>(
             value: _recommendedStage,
@@ -403,9 +405,12 @@ class _WorkoutFormPageState extends ConsumerState<WorkoutFormPage> {
             builder: (list) {
               final usable = list.where((d) => d.status != ContentStatus.archived).toList();
               if (usable.isEmpty) return const Text('Crea enfermedades primero.');
-              final q = _diseaseQuery.text.trim().toLowerCase();
-              final filtered =
-                  q.isEmpty ? usable : usable.where((d) => d.name.toLowerCase().contains(q)).toList();
+              final q = _diseaseQuery.text.trim();
+              final filtered = q.isEmpty
+                  ? usable
+                  : usable
+                      .where((d) => containsNormalized(d.name, q))
+                      .toList();
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -533,6 +538,37 @@ class _WorkoutFormPageState extends ConsumerState<WorkoutFormPage> {
             icon: const Icon(Icons.video_file_outlined),
             label: Text(_videoLabel ?? 'Elegir vídeo de la clase'),
           ),
+          if (_videoId == null &&
+              _pendingVideo == null &&
+              _items.isNotEmpty &&
+              !_items.any((it) =>
+                  (exercises.valueOrNull ?? const [])
+                      .any((e) => e.id == it.exerciseId && e.videoId != null)))
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: c.tertiaryContainer,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.info_outline, color: c.onTertiaryContainer),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Esta clase no tiene vídeo propio ni ejercicios con vídeo. No aparecerá en el entrenamiento diario hasta que añadas uno.',
+                        style: Theme.of(context)
+                            .textTheme
+                            .bodySmall
+                            ?.copyWith(color: c.onTertiaryContainer),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           if (_videoId != null && _pendingVideo == null)
             Padding(
               padding: const EdgeInsets.only(top: 8),

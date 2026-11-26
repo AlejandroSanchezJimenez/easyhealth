@@ -10,6 +10,7 @@ import '../../auth/auth_providers.dart';
 import '../../auth/domain/app_user.dart';
 import '../../diseases/diseases_providers.dart';
 import '../../diseases/selected_disease_provider.dart';
+import '../equipment_provider.dart';
 // import '../../videos/videos_providers.dart'; // solo lo usaba "Contenido sin conexión'
 
 class ProfilePage extends ConsumerWidget {
@@ -24,6 +25,92 @@ class ProfilePage extends ConsumerWidget {
   String _stageLabel(String? stage) =>
       DiseaseStage.parse(stage)?.label ?? 'Sin estadio';
 
+  String _equipmentLabel(Set<String>? equipment) {
+    if (equipment == null) return 'Sin configurar (todos)';
+    if (equipment.isEmpty) return 'Solo sin material';
+    final sorted = equipment.toList()..sort();
+    return sorted.join(', ');
+  }
+
+  Future<void> _selectEquipment(BuildContext context, WidgetRef ref) async {
+    final current = ref.read(selectedEquipmentProvider);
+    final selected = Set<String>.from(current ?? const <String>{});
+    var noFilter = current == null;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialog) => AlertDialog(
+          title: const Text('Mi material disponible'),
+          contentPadding: const EdgeInsets.only(top: 12, bottom: 8),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: Text(
+                  'Marca el material que tienes en casa. Por defecto solo verás ejercicios que puedas hacer con él.',
+                  style: Theme.of(ctx).textTheme.bodySmall,
+                ),
+              ),
+              const SizedBox(height: 8),
+              SwitchListTile(
+                title: const Text('Mostrar todo sin filtrar'),
+                value: noFilter,
+                onChanged: (v) => setDialog(() => noFilter = v),
+              ),
+              if (!noFilter) ...[
+                const Divider(height: 1),
+                for (final eq in kPhysicalEquipmentOptions)
+                  CheckboxListTile(
+                    title: Text(eq),
+                    value: selected.contains(eq),
+                    onChanged: (v) => setDialog(() {
+                      if (v == true) {
+                        selected.add(eq);
+                      } else {
+                        selected.remove(eq);
+                      }
+                    }),
+                  ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
+                  child: Text(
+                    selected.isEmpty
+                        ? 'Sin marcas: solo ejercicios sin material.'
+                        : 'Incluye ejercicios sin material y los que usen tu selección.',
+                    style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                          color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                        ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () {
+                ref
+                    .read(selectedEquipmentProvider.notifier)
+                    .setEquipment(noFilter ? null : selected);
+                Navigator.pop(ctx);
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Material actualizado')),
+                );
+              },
+              child: const Text('Guardar'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = Theme.of(context).colorScheme;
@@ -37,6 +124,7 @@ class ProfilePage extends ConsumerWidget {
     final selectedId = ref.watch(selectedDiseaseIdProvider);
     final isGeneral = selectedId == kGeneralTrainingId;
     final currentStage = ref.watch(selectedDiseaseStageProvider);
+    final equipment = ref.watch(selectedEquipmentProvider);
     final diseaseName = isGeneral
         ? kGeneralTrainingProfileLabel
         : ref
@@ -80,14 +168,14 @@ class ProfilePage extends ConsumerWidget {
                         label: _roleLabel(user?.role ?? UserRole.user),
                         icon: Icons.verified_user_outlined,
                         color: c.onSurface),
-                    // Mostrar etapa actual junto con la enfermedad
+                    // Mostrar estadio actual junto con la enfermedad
                     if (!isGeneral && selectedId != null)
                       Padding(
-                        padding: const EdgeInsets.only(top: 4),
+                        padding: const EdgeInsets.only(top: 6),
                         child: InfoChip(
                           label: _stageLabel(currentStage),
-                          icon: Icons.crop_rounded,
-                          color: c.primaryContainer,
+                          icon: Icons.timeline_rounded,
+                          color: c.primary,
                         ),
                       ),
                   ],
@@ -104,17 +192,29 @@ class ProfilePage extends ConsumerWidget {
                 leading: const Icon(Icons.healing_rounded),
                 title: const Text('Mi condición'),
                 subtitle: Text(
-                  // Mostrar nombre de enfermedad y etapa
+                  // Mostrar nombre de enfermedad y estadio
                   isGeneral
                       ? kGeneralTrainingProfileLabel
                       : diseaseName != null
-                          ? '${diseaseName} ${_stageLabel(currentStage)}'
+                          ? '$diseaseName · ${_stageLabel(currentStage)}'
                           : 'Sin seleccionar',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => context.go('/explore'),
+              ),
+              Divider(height: 1, color: c.outlineVariant),
+              ListTile(
+                leading: const Icon(Icons.fitness_center_rounded),
+                title: const Text('Mi material'),
+                subtitle: Text(
+                  _equipmentLabel(equipment),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => _selectEquipment(context, ref),
               ),
               if (user?.role.canManageContent ?? false) ...[
                 Divider(height: 1, color: c.outlineVariant),
@@ -135,7 +235,6 @@ class ProfilePage extends ConsumerWidget {
           // más adelantadas. Al reactivarlo, descomenta también los imports
           // `app_colors_ext.dart` y `videos_providers.dart` de arriba.
           // const _OfflineSection(),
-          const SizedBox(height: 24),
 
           OutlinedButton.icon(
             onPressed: () => _confirmSignOut(context, ref),
