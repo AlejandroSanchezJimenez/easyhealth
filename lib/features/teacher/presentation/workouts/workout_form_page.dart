@@ -1,13 +1,8 @@
-import 'dart:io';
-
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:uuid/uuid.dart';
 
 import '../../../../app/theme/app_colors_ext.dart';
-import '../../../../core/providers.dart';
 import '../../../../core/utils/search_utils.dart';
 import '../../../../shared/models/content_status.dart';
 import '../../../../shared/widgets/async_view.dart';
@@ -16,11 +11,11 @@ import '../../../diseases/diseases_providers.dart';
 import '../../../diseases/selected_disease_provider.dart';
 import '../../../exercises/domain/exercise.dart';
 import '../../../exercises/exercises_providers.dart';
-import '../../../videos/domain/video_meta.dart';
 import '../../../videos/videos_providers.dart';
 import '../../../workouts/domain/workout.dart';
 import '../../../workouts/workouts_providers.dart';
 import '../widgets/disease_multi_selector.dart';
+import '../widgets/video_upload_helper.dart';
 
 class WorkoutFormPage extends ConsumerStatefulWidget {
   const WorkoutFormPage({super.key, this.id});
@@ -43,7 +38,7 @@ class _WorkoutFormPageState extends ConsumerState<WorkoutFormPage> {
   String? _recommendedStage;
   String? _videoId;
   String? _videoLabel;
-  File? _pendingVideo;
+  PickedVideo? _pendingVideo;
   double _uploadProgress = 0;
 
   bool _busy = false;
@@ -317,46 +312,28 @@ class _WorkoutFormPageState extends ConsumerState<WorkoutFormPage> {
   }
 
   Future<void> _pickVideo() async {
-    final result = await FilePicker.platform.pickFiles(type: FileType.video);
-    if (result == null || result.files.isEmpty || result.files.single.path == null) return;
+    final video = await pickVideoFile();
+    if (video == null || !mounted) return;
     setState(() {
-      _pendingVideo = File(result.files.single.path!);
-      _videoLabel = result.files.single.name;
+      _pendingVideo = video;
+      _videoLabel = video.name;
       _error = null;
     });
   }
 
   Future<String?> _uploadPendingVideo(String uid) async {
-    final file = _pendingVideo;
-    if (file == null) return _videoId;
-
-    final id = const Uuid().v4();
-    final name = _videoLabel ?? 'workout.mp4';
-    final path = 'videos/workouts/$id/$name';
-    final storageRef = ref.read(storageProvider).ref(path);
-    final task = storageRef.putFile(file);
-    task.snapshotEvents.listen((s) {
-      if (s.totalBytes > 0 && mounted) {
-        setState(() => _uploadProgress = s.bytesTransferred / s.totalBytes);
-      }
-    });
-    final snap = await task;
-    final url = await snap.ref.getDownloadURL();
-    final size = await file.length();
-
-    await ref.read(videoRemoteProvider).save(
-          VideoMeta(
-            id: id,
-            storagePath: path,
-            downloadUrl: url,
-            durationSeconds: int.tryParse(_duration.text) ?? 0,
-            fileSize: size,
-            status: ContentStatus.published,
-          ),
-          id: id,
-          uid: uid,
-        );
-    return id;
+    final video = _pendingVideo;
+    if (video == null) return _videoId;
+    return uploadPickedVideo(
+      ref: ref,
+      video: video,
+      folder: 'workouts',
+      uid: uid,
+      durationSeconds: int.tryParse(_duration.text) ?? 0,
+      onProgress: (p) {
+        if (mounted) setState(() => _uploadProgress = p);
+      },
+    );
   }
 
   Future<void> _save() async {

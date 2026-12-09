@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
@@ -54,7 +55,7 @@ class _AppVideoPlayerState extends State<AppVideoPlayer> {
   void initState() {
     super.initState();
     final local = widget.localPath;
-    _c = (local != null && File(local).existsSync())
+    _c = (!kIsWeb && local != null && File(local).existsSync())
         ? VideoPlayerController.file(File(local))
         : VideoPlayerController.networkUrl(Uri.parse(widget.url ?? ''));
     _c.addListener(_onTick);

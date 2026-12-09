@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -43,6 +44,7 @@ class _DailyPlayerPageState extends ConsumerState<DailyPlayerPage> {
 
   /// Si el vídeo está descargado, se reproduce el archivo local.
   String? _localPath(String videoId) {
+    if (kIsWeb) return null;
     for (final w in ref.read(offlineLibraryProvider).all().values) {
       final p = w.videoPaths[videoId];
       if (p != null && File(p).existsSync()) return p;
