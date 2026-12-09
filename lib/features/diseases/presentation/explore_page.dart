@@ -338,7 +338,10 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
           value: ref.watch(exercisesProvider),
           builder: (list) {
             final items = list
-                .where((e) => _match(e.name) || _match(e.description))
+                .where((e) =>
+                    _match(e.name) ||
+                    _match(e.description) ||
+                    (e.isWarmup && _match('calentamiento')))
                 .where((e) =>
                     _exerciseMatchesFilter(e, sel, stage, userEquipment))
                 .toList();
@@ -371,7 +374,13 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
                   title: e.name,
                   subtitle: e.description,
                   meta: meta,
-                  chips: const [],
+                  chips: [
+                    if (e.isWarmup)
+                      InfoChip(
+                          label: 'Calentamiento',
+                          icon: Icons.whatshot_outlined,
+                          color: context.appColors.warning),
+                  ],
                   onTap: () => _showExercise(e),
                 );
               },
@@ -391,6 +400,11 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
           style: t.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
       const SizedBox(height: 10),
       Wrap(spacing: 8, runSpacing: 8, children: [
+        if (e.isWarmup)
+          InfoChip(
+              label: 'Calentamiento',
+              icon: Icons.whatshot_outlined,
+              color: warn),
         if (e.durationSeconds > 0)
           InfoChip(
               label: formatMinutes(e.durationSeconds),

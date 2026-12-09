@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../../app/theme/app_colors_ext.dart';
 import '../../../../core/utils/search_utils.dart';
 import '../../../../shared/widgets/async_view.dart';
 import '../../../../shared/widgets/info_chip.dart';
@@ -27,6 +28,7 @@ class _TeacherExercisesPageState extends ConsumerState<TeacherExercisesPage> {
   final _query = TextEditingController();
   String? _filterDiseaseId;
   String? _filterEquipment;
+  bool _onlyWarmup = false;
 
   @override
   void dispose() {
@@ -58,6 +60,7 @@ class _TeacherExercisesPageState extends ConsumerState<TeacherExercisesPage> {
                 child: Text('No hay ejercicios. Crea el primero.'));
           }
           final filtered = list.where((e) {
+            if (_onlyWarmup && !e.isWarmup) return false;
             if (_filterDiseaseId != null &&
                 !e.diseaseIds.contains(_filterDiseaseId)) {
               return false;
@@ -71,7 +74,8 @@ class _TeacherExercisesPageState extends ConsumerState<TeacherExercisesPage> {
                 e.diseaseIds.map((id) => diseaseName[id] ?? id).join(' ');
             return containsNormalized(e.name, q) ||
                 containsNormalized(e.description, q) ||
-                containsNormalized(enf, q);
+                containsNormalized(enf, q) ||
+                (e.isWarmup && containsNormalized('calentamiento', q));
           }).toList();
 
           return Column(
@@ -148,6 +152,12 @@ class _TeacherExercisesPageState extends ConsumerState<TeacherExercisesPage> {
                               : () => setState(() => _filterEquipment = null),
                         ),
                       ),
+                      FilterChip(
+                        avatar: const Icon(Icons.whatshot_outlined, size: 18),
+                        label: const Text('Calentamiento'),
+                        selected: _onlyWarmup,
+                        onSelected: (v) => setState(() => _onlyWarmup = v),
+                      ),
                     ],
                   ),
                 ),
@@ -173,21 +183,45 @@ class _TeacherExercisesPageState extends ConsumerState<TeacherExercisesPage> {
                               .join(', ');
                           void openActions() =>
                               _openActions(context, ref, e, isAdmin);
+                          final warn = context.appColors.warning;
                           return Card(
+                            color: e.isWarmup ? warn.withAlpha(24) : null,
+                            shape: e.isWarmup
+                                ? RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(16),
+                                    side: BorderSide(color: warn.withAlpha(110)),
+                                  )
+                                : null,
                             child: ListTile(
-                              title: Text(e.name,
-                                  style: const TextStyle(
-                                      fontWeight: FontWeight.w700)),
-                              subtitle: Text(
-                                [
-                                  if (enf.isNotEmpty) enf,
-                                  if (e.durationSeconds > 0)
-                                    formatMinutes(e.durationSeconds),
-                                  difficultyLabel(e.difficulty),
-                                  if (e.videoId != null) 'Con vídeo',
-                                ].join(' · '),
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
+                              title: Text(
+                                e.name,
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w700),
+                              ),
+                              subtitle: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    [
+                                      if (enf.isNotEmpty) enf,
+                                      if (e.durationSeconds > 0)
+                                        formatMinutes(e.durationSeconds),
+                                      difficultyLabel(e.difficulty),
+                                      if (e.videoId != null) 'Con vídeo',
+                                    ].join(' · '),
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  if (e.isWarmup) ...[
+                                    const SizedBox(height: 6),
+                                    InfoChip(
+                                      label: 'Calentamiento',
+                                      icon: Icons.whatshot_outlined,
+                                      color: warn,
+                                    ),
+                                  ],
+                                ],
                               ),
                               trailing: Row(
                                 mainAxisSize: MainAxisSize.min,

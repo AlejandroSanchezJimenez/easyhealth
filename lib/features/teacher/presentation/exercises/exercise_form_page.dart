@@ -43,6 +43,7 @@ class _ExerciseFormPageState extends ConsumerState<ExerciseFormPage> {
   final Set<String> _diseaseIds = {};
 
   String? _recommendedStage;
+  bool _isWarmup = false;
   String? _videoId;
   String? _videoLabel;
   File? _pendingVideo;
@@ -97,6 +98,7 @@ class _ExerciseFormPageState extends ConsumerState<ExerciseFormPage> {
         ..clear()
         ..addAll(e.diseaseIds);
       _recommendedStage = DiseaseStage.parse(e.recommendedStage)?.label;
+      _isWarmup = e.isWarmup;
       _videoId = e.videoId;
       _videoLabel = videoLabel;
     });
@@ -198,6 +200,7 @@ class _ExerciseFormPageState extends ConsumerState<ExerciseFormPage> {
               precautions: _lines(_precautions),
               contraindications: _lines(_contraindications),
               recommendedStage: _recommendedStage,
+              isWarmup: _isWarmup,
               status: _existing?.status ?? ContentStatus.draft,
             ),
             id: _existing?.id,
@@ -310,6 +313,16 @@ class _ExerciseFormPageState extends ConsumerState<ExerciseFormPage> {
             onChanged: _busy ? null : (v) => setState(() => _recommendedStage = v),
           ),
           const SizedBox(height: 18),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Es de calentamiento'),
+            subtitle: const Text(
+              'Márcalo si este ejercicio sirve como calentamiento previo.',
+            ),
+            value: _isWarmup,
+            onChanged: _busy ? null : (v) => setState(() => _isWarmup = v),
+          ),
+          const SizedBox(height: 10),
           Text('Equipamiento', style: Theme.of(context).textTheme.titleSmall),
           const SizedBox(height: 8),
           Wrap(

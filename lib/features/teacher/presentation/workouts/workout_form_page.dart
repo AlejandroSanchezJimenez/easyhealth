@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../../../app/theme/app_colors_ext.dart';
 import '../../../../core/providers.dart';
 import '../../../../core/utils/search_utils.dart';
 import '../../../../shared/models/content_status.dart';
@@ -114,7 +115,9 @@ class _WorkoutFormPageState extends ConsumerState<WorkoutFormPage> {
     final query = TextEditingController();
     final hasDiseaseFilter = _diseaseIds.isNotEmpty;
     var onlyRecommended = hasDiseaseFilter;
+    var onlyWarmup = false;
     bool isRecommended(Exercise e) => e.diseaseIds.any(_diseaseIds.contains);
+    final warn = context.appColors.warning;
 
     final ok = await showModalBottomSheet<bool>(
       context: context,
@@ -128,12 +131,19 @@ class _WorkoutFormPageState extends ConsumerState<WorkoutFormPage> {
                 : usable
                     .where((e) =>
                         containsNormalized(e.name, q) ||
-                        containsNormalized(e.description, q))
+                        containsNormalized(e.description, q) ||
+                        (e.isWarmup &&
+                            containsNormalized('calentamiento', q)))
                     .toList();
-            final visible = (onlyRecommended
-                    ? byQuery.where(isRecommended).toList()
-                    : List.of(byQuery))
+            final visible = byQuery.where((e) {
+              if (onlyRecommended && !isRecommended(e)) return false;
+              if (onlyWarmup && !e.isWarmup) return false;
+              return true;
+            }).toList()
               ..sort((a, b) {
+                final wa = a.isWarmup ? 0 : 1;
+                final wb = b.isWarmup ? 0 : 1;
+                if (wa != wb) return wa.compareTo(wb);
                 if (!hasDiseaseFilter) return 0;
                 final ra = isRecommended(a) ? 0 : 1;
                 final rb = isRecommended(b) ? 0 : 1;
@@ -181,24 +191,31 @@ class _WorkoutFormPageState extends ConsumerState<WorkoutFormPage> {
                     ),
                   ),
                 ),
-                if (hasDiseaseFilter)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: Wrap(
-                        spacing: 8,
-                        children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        if (hasDiseaseFilter)
                           FilterChip(
                             label: const Text('Recomendados para la enfermedad'),
                             selected: onlyRecommended,
                             onSelected: (v) =>
                                 setModal(() => onlyRecommended = v),
                           ),
-                        ],
-                      ),
+                        FilterChip(
+                          avatar: const Icon(Icons.whatshot_outlined, size: 18),
+                          label: const Text('Calentamiento'),
+                          selected: onlyWarmup,
+                          onSelected: (v) => setModal(() => onlyWarmup = v),
+                        ),
+                      ],
                     ),
                   ),
+                ),
                 const Divider(height: 1),
                 Expanded(
                   child: visible.isEmpty
@@ -242,6 +259,7 @@ class _WorkoutFormPageState extends ConsumerState<WorkoutFormPage> {
                             final isSel = selected.contains(e.id);
                             final rec = hasDiseaseFilter && isRecommended(e);
                             return CheckboxListTile(
+                              tileColor: e.isWarmup ? warn.withAlpha(34) : null,
                               value: inClass || isSel,
                               onChanged: inClass
                                   ? null
@@ -255,6 +273,7 @@ class _WorkoutFormPageState extends ConsumerState<WorkoutFormPage> {
                               title: Text(e.name),
                               subtitle: Text(
                                 [
+                                  if (e.isWarmup) 'Calentamiento',
                                   if (rec) 'Recomendado',
                                   '${e.durationSeconds}s',
                                   'dif. ${e.difficulty}',
@@ -275,12 +294,24 @@ class _WorkoutFormPageState extends ConsumerState<WorkoutFormPage> {
     query.dispose();
 
     if (ok == true && selected.isNotEmpty) {
+      final exById = {for (final e in usable) e.id: e};
       setState(() {
         for (final id in selected) {
           if (!_items.any((x) => x.exerciseId == id)) {
             _items.add(WorkoutItem(exerciseId: id));
           }
         }
+        // Por defecto, los ejercicios de calentamiento van siempre primero.
+        final warmups = _items
+            .where((it) => exById[it.exerciseId]?.isWarmup == true)
+            .toList();
+        final rest = _items
+            .where((it) => exById[it.exerciseId]?.isWarmup != true)
+            .toList();
+        _items
+          ..clear()
+          ..addAll(warmups)
+          ..addAll(rest);
       });
     }
   }
@@ -341,6 +372,32 @@ class _WorkoutFormPageState extends ConsumerState<WorkoutFormPage> {
     final uid = ref.read(currentUserProvider)?.uid;
     if (uid == null) return;
 
+    final allEx = ref.read(allExercisesProvider).valueOrNull ?? const <Exercise>[];
+    final exMap = {for (final e in allEx) e.id: e};
+    final hasWarmup = _items.any((it) => exMap[it.exerciseId]?.isWarmup == true);
+    if (!hasWarmup) {
+      final proceed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Clase sin calentamiento'),
+          content: const Text(
+            'No has añadido ningún ejercicio de calentamiento a esta clase. ¿Quieres guardar igualmente?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Guardar igualmente'),
+            ),
+          ],
+        ),
+      );
+      if (proceed != true || !mounted) return;
+    }
+
     setState(() {
       _busy = true;
       _error = null;
@@ -378,9 +435,11 @@ class _WorkoutFormPageState extends ConsumerState<WorkoutFormPage> {
   Widget build(BuildContext context) {
     final diseases = ref.watch(allDiseasesProvider);
     final exercises = ref.watch(allExercisesProvider);
-    final byId = {
-      for (final e in exercises.valueOrNull ?? const []) e.id: e.name,
+    final exById = {
+      for (final e in exercises.valueOrNull ?? const <Exercise>[]) e.id: e,
     };
+    final byId = {for (final e in exById.values) e.id: e.name};
+    final warn = context.appColors.warning;
     final c = Theme.of(context).colorScheme;
 
     return Scaffold(
@@ -541,12 +600,24 @@ class _WorkoutFormPageState extends ConsumerState<WorkoutFormPage> {
               },
               itemBuilder: (_, i) {
                 final item = _items[i];
+                final ex = exById[item.exerciseId];
+                final isWarmup = ex?.isWarmup ?? false;
                 return Card(
                   key: ValueKey('${item.exerciseId}-$i'),
+                  color: isWarmup ? warn.withAlpha(32) : null,
                   margin: const EdgeInsets.only(bottom: 6),
                   child: ListTile(
                     leading: const Icon(Icons.drag_handle),
                     title: Text(byId[item.exerciseId] ?? item.exerciseId),
+                    subtitle: isWarmup
+                        ? Text(
+                            'Calentamiento',
+                            style: TextStyle(
+                              color: warn,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          )
+                        : null,
                     trailing: IconButton(
                       icon: const Icon(Icons.close),
                       onPressed: () => setState(() => _items.removeAt(i)),
