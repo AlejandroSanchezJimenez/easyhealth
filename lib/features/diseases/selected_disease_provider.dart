@@ -19,10 +19,10 @@ const String kGeneralTrainingProfileLabel = kGeneralTrainingLabel;
 
 /// Estadios clínicos posibles para una enfermedad.
 enum DiseaseStage {
+  estadio0('Estadio 0 · Inicial', 0),
   leve('Estadio I · Leve', 1),
   moderado('Estadio II · Moderado', 2),
-  avanzado('Estadio III · Avanzado', 3),
-  severo('Estadio IV · Severo', 4);
+  avanzado('Estadio III · Avanzado', 3);
 
   final String label;
   final int level;
@@ -35,10 +35,17 @@ enum DiseaseStage {
       if (s.label == raw || s.name == raw) return s;
     }
     return switch (raw.toLowerCase()) {
+      'inicial' || 'estadio 0' || '0' => estadio0,
       'principiante' || 'leve' || 'estadio 1' || 'estadio i' => leve,
       'intermedio' || 'moderado' || 'estadio 2' || 'estadio ii' => moderado,
-      'avanzado' || 'estadio 3' || 'estadio iii' => avanzado,
-      'severo' || 'estadio 4' || 'estadio iv' => severo,
+      'avanzado' ||
+      'estadio 3' ||
+      'estadio iii' ||
+      'severo' ||
+      'estadio 4' ||
+      'estadio iv' ||
+      'estadio iv · severo' =>
+        avanzado,
       _ => null,
     };
   }

@@ -7,6 +7,7 @@ import '../../../core/utils/search_utils.dart';
 import '../../../shared/widgets/async_view.dart';
 import '../../../shared/widgets/info_chip.dart';
 import '../../../shared/widgets/video_player_widget.dart';
+import '../../auth/auth_providers.dart';
 import '../../exercises/domain/exercise.dart';
 import '../../exercises/exercises_providers.dart';
 import '../../profile/equipment_provider.dart';
@@ -452,7 +453,12 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
     final stage = ref.watch(selectedDiseaseStageProvider);
     final userEquipment = ref.watch(selectedEquipmentProvider);
     final downloaded = ref.watch(offlineLibraryProvider).all();
-    final exercises = ref.watch(exercisesProvider).valueOrNull ?? const <Exercise>[];
+    final canManage =
+        ref.watch(currentUserProvider)?.role.canManageContent ?? false;
+    final exercises = (canManage
+                ? ref.watch(allExercisesProvider).valueOrNull
+                : ref.watch(exercisesProvider).valueOrNull) ??
+            const <Exercise>[];
     final byId = {
       for (final e in exercises) e.id: e
     };
@@ -498,7 +504,7 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
                           icon: Icons.download_done_rounded,
                           color: context.appColors.success),
                   ],
-                  onTap: () => _showWorkout(w, byId),
+                  onTap: () => _showWorkout(w),
                 );
               },
             );
@@ -621,117 +627,179 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
   }
 
   // ───────────── Detalle de clase ─────────────
-  void _showWorkout(Workout w, Map<String, Exercise> byId) {
+  void _showWorkout(Workout w) {
     final t = Theme.of(context).textTheme;
     final c = Theme.of(context).colorScheme;
     final stage = ref.read(selectedDiseaseStageProvider);
-    final stageText = _workoutStageLabel(w, stage, byId);
 
-    // Construye el DailyPick para poder reproducirla desde el reproductor.
-    final videoIds = <String>[];
-    final partNames = <String>[];
-    var sumSeconds = 0;
-    if (w.videoId != null) {
-      videoIds.add(w.videoId!);
-      partNames.add(w.name);
-      sumSeconds = w.durationSeconds;
-    } else {
-      for (final item in w.items) {
-        final e = byId[item.exerciseId];
-        if (e == null || e.videoId == null) continue;
-        videoIds.add(e.videoId!);
-        partNames.add(e.name);
-        sumSeconds += item.seconds ?? e.durationSeconds;
-      }
-    }
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      useSafeArea: true,
+      builder: (ctx) => Consumer(
+        builder: (ctx, sheetRef, _) {
+          final canManage =
+              sheetRef.watch(currentUserProvider)?.role.canManageContent ??
+                  false;
+          final exercisesAsync = canManage
+              ? sheetRef.watch(allExercisesProvider)
+              : sheetRef.watch(exercisesProvider);
+          final exercises = exercisesAsync.valueOrNull ?? const <Exercise>[];
+          final byId = {for (final e in exercises) e.id: e};
+          final stageText = _workoutStageLabel(w, stage, byId);
 
-    final pick = videoIds.isEmpty
-        ? null
-        : DailyPick(
-            kind: 'workout',
-            id: w.id,
-            name: w.name,
-            description: w.description,
-            durationSeconds:
-                w.durationSeconds > 0 ? w.durationSeconds : sumSeconds,
-            videoIds: videoIds,
-            partNames: partNames,
-          );
-
-    _sheet(
-      Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(w.name,
-            style: t.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
-        const SizedBox(height: 8),
-        Text(
-          [
-            if (w.durationSeconds > 0) formatMinutes(w.durationSeconds),
-            difficultyLabel(w.difficulty),
-            '${w.items.length} ejercicios',
-            'Estadio: $stageText',
-          ].join(' · '),
-          style: t.bodySmall?.copyWith(
-            color: c.onSurfaceVariant,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        if (w.description.isNotEmpty) ...[
-          const SizedBox(height: 14),
-          Text(w.description,
-              style: t.bodyLarge?.copyWith(color: c.onSurfaceVariant)),
-        ],
-        if (w.items.isNotEmpty) ...[
-          const SizedBox(height: 20),
-          Text('Ejercicios de la clase',
-              style: t.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
-          const SizedBox(height: 8),
-          for (var i = 0; i < w.items.length; i++)
-            () {
-              final item = w.items[i];
+          final videoIds = <String>[];
+          final partNames = <String>[];
+          var sumSeconds = 0;
+          if (w.videoId != null) {
+            videoIds.add(w.videoId!);
+            partNames.add(w.name);
+            sumSeconds = w.durationSeconds;
+          } else {
+            for (final item in w.items) {
               final e = byId[item.exerciseId];
-              final sec = item.seconds ?? e?.durationSeconds ?? 0;
-              final reps = item.reps ?? e?.reps ?? 0;
-              final sub = [
-                if (sec > 0) formatMinutes(sec),
-                if (reps > 0) '$reps reps',
-                if (e?.recommendedStage != null)
-                  DiseaseStage.parse(e!.recommendedStage)?.label ??
-                      e.recommendedStage!,
-              ].join(' · ');
-              return ListTile(
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                leading: CircleAvatar(
-                  radius: 14,
-                  backgroundColor: c.primaryContainer,
-                  child: Text(
-                    '${i + 1}',
-                    style: t.labelSmall?.copyWith(
-                      color: c.onPrimaryContainer,
-                      fontWeight: FontWeight.w700,
+              if (e == null || e.videoId == null) continue;
+              videoIds.add(e.videoId!);
+              partNames.add(e.name);
+              sumSeconds += item.seconds ?? e.durationSeconds;
+            }
+          }
+
+          final pick = videoIds.isEmpty
+              ? null
+              : DailyPick(
+                  kind: 'workout',
+                  id: w.id,
+                  name: w.name,
+                  description: w.description,
+                  durationSeconds:
+                      w.durationSeconds > 0 ? w.durationSeconds : sumSeconds,
+                  restSeconds: w.restSeconds,
+                  videoIds: videoIds,
+                  partNames: partNames,
+                );
+
+          return DraggableScrollableSheet(
+            initialChildSize: 0.85,
+            minChildSize: 0.45,
+            maxChildSize: 0.95,
+            expand: false,
+            builder: (context, scrollController) => Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Flexible(
+                  child: SingleChildScrollView(
+                    controller: scrollController,
+                    padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(w.name,
+                            style: t.headlineSmall
+                                ?.copyWith(fontWeight: FontWeight.w800)),
+                        const SizedBox(height: 8),
+                        Text(
+                          [
+                            if (w.durationSeconds > 0)
+                              formatMinutes(w.durationSeconds),
+                            difficultyLabel(w.difficulty),
+                            '${w.items.length} ejercicios',
+                            if (w.restSeconds > 0) '${w.restSeconds}s descanso',
+                            'Estadio: $stageText',
+                          ].join(' · '),
+                          style: t.bodySmall?.copyWith(
+                            color: c.onSurfaceVariant,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        if (w.description.isNotEmpty) ...[
+                          const SizedBox(height: 14),
+                          Text(w.description,
+                              style: t.bodyLarge
+                                  ?.copyWith(color: c.onSurfaceVariant)),
+                        ],
+                        if (w.items.isNotEmpty) ...[
+                          const SizedBox(height: 20),
+                          Text('Ejercicios de la clase',
+                              style: t.titleSmall
+                                  ?.copyWith(fontWeight: FontWeight.w800)),
+                          const SizedBox(height: 8),
+                          if (exercisesAsync.isLoading && exercises.isEmpty)
+                            const Padding(
+                              padding: EdgeInsets.symmetric(vertical: 16),
+                              child: Center(child: CircularProgressIndicator()),
+                            )
+                          else
+                            for (var i = 0; i < w.items.length; i++)
+                              () {
+                                final item = w.items[i];
+                                final e = byId[item.exerciseId];
+                                final sec =
+                                    item.seconds ?? e?.durationSeconds ?? 0;
+                                final reps = item.reps ?? e?.reps ?? 0;
+                                final sub = [
+                                  if (sec > 0) formatMinutes(sec),
+                                  if (reps > 0) '$reps reps',
+                                  if (e?.recommendedStage != null)
+                                    DiseaseStage.parse(e!.recommendedStage)
+                                            ?.label ??
+                                        e.recommendedStage!,
+                                ].join(' · ');
+                                return ListTile(
+                                  dense: true,
+                                  contentPadding: EdgeInsets.zero,
+                                  leading: CircleAvatar(
+                                    radius: 14,
+                                    backgroundColor: c.primaryContainer,
+                                    child: Text(
+                                      '${i + 1}',
+                                      style: t.labelSmall?.copyWith(
+                                        color: c.onPrimaryContainer,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                  title: Text(
+                                    e?.name ?? 'Ejercicio sin publicar',
+                                    style: t.bodyMedium?.copyWith(
+                                      fontWeight: FontWeight.w600,
+                                      color: e == null
+                                          ? c.onSurfaceVariant
+                                          : null,
+                                    ),
+                                  ),
+                                  subtitle: sub.isEmpty ? null : Text(sub),
+                                );
+                              }(),
+                        ],
+                      ],
                     ),
                   ),
                 ),
-                title: Text(
-                  e?.name ?? item.exerciseId,
-                  style: t.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+                const Divider(height: 1),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
+                  child: FilledButton.icon(
+                    onPressed: pick == null
+                        ? null
+                        : () {
+                            Navigator.of(context).pop();
+                            this.context.push('/play', extra: pick);
+                          },
+                    icon: const Icon(Icons.play_arrow_rounded),
+                    label: Text(
+                      pick == null
+                          ? 'Sin vídeo disponible aún'
+                          : 'Empezar clase',
+                    ),
+                  ),
                 ),
-                subtitle: sub.isEmpty ? null : Text(sub),
-              );
-            }(),
-        ],
-      ]),
-      footer: FilledButton.icon(
-        onPressed: pick == null
-            ? null
-            : () {
-                Navigator.of(context).pop();
-                context.push('/play', extra: pick);
-              },
-        icon: const Icon(Icons.play_arrow_rounded),
-        label: Text(
-          pick == null ? 'Sin vídeo disponible aún' : 'Empezar clase',
-        ),
+              ],
+            ),
+          );
+        },
       ),
     );
   }

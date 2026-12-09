@@ -10,6 +10,7 @@ class DailyPick {
     this.partNames = const [],
     this.description = '',
     this.durationSeconds = 0,
+    this.restSeconds = 0,
   });
 
   /// 'workout' | 'exercise' (coincide con SessionRecord.kind)
@@ -24,6 +25,7 @@ class DailyPick {
   final List<String> partNames;
 
   final int durationSeconds;
+  final int restSeconds;
 
   bool get isWorkout => kind == 'workout';
 

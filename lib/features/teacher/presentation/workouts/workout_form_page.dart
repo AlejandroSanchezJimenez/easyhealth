@@ -13,11 +13,13 @@ import '../../../../shared/widgets/async_view.dart';
 import '../../../auth/auth_providers.dart';
 import '../../../diseases/diseases_providers.dart';
 import '../../../diseases/selected_disease_provider.dart';
+import '../../../exercises/domain/exercise.dart';
 import '../../../exercises/exercises_providers.dart';
 import '../../../videos/domain/video_meta.dart';
 import '../../../videos/videos_providers.dart';
 import '../../../workouts/domain/workout.dart';
 import '../../../workouts/workouts_providers.dart';
+import '../widgets/disease_multi_selector.dart';
 
 class WorkoutFormPage extends ConsumerStatefulWidget {
   const WorkoutFormPage({super.key, this.id});
@@ -31,6 +33,7 @@ class _WorkoutFormPageState extends ConsumerState<WorkoutFormPage> {
   final _name = TextEditingController();
   final _desc = TextEditingController();
   final _duration = TextEditingController(text: '0');
+  final _restSeconds = TextEditingController(text: '15');
   final _diseaseQuery = TextEditingController();
   int _difficulty = 1;
   final Set<String> _diseaseIds = {};
@@ -71,6 +74,7 @@ class _WorkoutFormPageState extends ConsumerState<WorkoutFormPage> {
       _name.text = w.name;
       _desc.text = w.description;
       _duration.text = '${w.durationSeconds}';
+      _restSeconds.text = '${w.restSeconds}';
       _difficulty = w.difficulty.clamp(1, 3);
       _diseaseIds
         ..clear()
@@ -89,6 +93,7 @@ class _WorkoutFormPageState extends ConsumerState<WorkoutFormPage> {
     _name.dispose();
     _desc.dispose();
     _duration.dispose();
+    _restSeconds.dispose();
     _diseaseQuery.dispose();
     super.dispose();
   }
@@ -107,6 +112,9 @@ class _WorkoutFormPageState extends ConsumerState<WorkoutFormPage> {
     final already = _items.map((e) => e.exerciseId).toSet();
     final selected = <String>{};
     final query = TextEditingController();
+    final hasDiseaseFilter = _diseaseIds.isNotEmpty;
+    var onlyRecommended = hasDiseaseFilter;
+    bool isRecommended(Exercise e) => e.diseaseIds.any(_diseaseIds.contains);
 
     final ok = await showModalBottomSheet<bool>(
       context: context,
@@ -115,16 +123,26 @@ class _WorkoutFormPageState extends ConsumerState<WorkoutFormPage> {
         return StatefulBuilder(
           builder: (ctx, setModal) {
             final q = query.text.trim();
-            final visible = q.isEmpty
+            final byQuery = q.isEmpty
                 ? usable
                 : usable
                     .where((e) =>
                         containsNormalized(e.name, q) ||
                         containsNormalized(e.description, q))
                     .toList();
+            final visible = (onlyRecommended
+                    ? byQuery.where(isRecommended).toList()
+                    : List.of(byQuery))
+              ..sort((a, b) {
+                if (!hasDiseaseFilter) return 0;
+                final ra = isRecommended(a) ? 0 : 1;
+                final rb = isRecommended(b) ? 0 : 1;
+                return ra.compareTo(rb);
+              });
+
             return DraggableScrollableSheet(
               expand: false,
-              initialChildSize: 0.6,
+              initialChildSize: 0.65,
               minChildSize: 0.4,
               maxChildSize: 0.9,
               builder: (_, scroll) => Column(children: [
@@ -163,6 +181,24 @@ class _WorkoutFormPageState extends ConsumerState<WorkoutFormPage> {
                     ),
                   ),
                 ),
+                if (hasDiseaseFilter)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Wrap(
+                        spacing: 8,
+                        children: [
+                          FilterChip(
+                            label: const Text('Recomendados para la enfermedad'),
+                            selected: onlyRecommended,
+                            onSelected: (v) =>
+                                setModal(() => onlyRecommended = v),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 const Divider(height: 1),
                 Expanded(
                   child: visible.isEmpty
@@ -171,10 +207,28 @@ class _WorkoutFormPageState extends ConsumerState<WorkoutFormPage> {
                           children: [
                             Padding(
                               padding: const EdgeInsets.all(24),
-                              child: Text(
-                                'Ningún ejercicio coincide con «${query.text.trim()}».',
-                                textAlign: TextAlign.center,
-                                style: TextStyle(color: Theme.of(ctx).colorScheme.onSurfaceVariant),
+                              child: Column(
+                                children: [
+                                  Text(
+                                    onlyRecommended && q.isEmpty
+                                        ? 'No hay ejercicios asociados a las enfermedades seleccionadas.'
+                                        : 'Ningún ejercicio coincide con «${query.text.trim()}».',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                        color: Theme.of(ctx)
+                                            .colorScheme
+                                            .onSurfaceVariant),
+                                  ),
+                                  if (onlyRecommended) ...[
+                                    const SizedBox(height: 12),
+                                    OutlinedButton(
+                                      onPressed: () => setModal(
+                                          () => onlyRecommended = false),
+                                      child: const Text(
+                                          'Ver todos los ejercicios'),
+                                    ),
+                                  ],
+                                ],
                               ),
                             ),
                           ],
@@ -186,6 +240,7 @@ class _WorkoutFormPageState extends ConsumerState<WorkoutFormPage> {
                             final e = visible[i];
                             final inClass = already.contains(e.id);
                             final isSel = selected.contains(e.id);
+                            final rec = hasDiseaseFilter && isRecommended(e);
                             return CheckboxListTile(
                               value: inClass || isSel,
                               onChanged: inClass
@@ -199,8 +254,12 @@ class _WorkoutFormPageState extends ConsumerState<WorkoutFormPage> {
                                       }),
                               title: Text(e.name),
                               subtitle: Text(
-                                '${e.durationSeconds}s · dif. ${e.difficulty}'
-                                '${inClass ? ' · ya en la clase' : ''}',
+                                [
+                                  if (rec) 'Recomendado',
+                                  '${e.durationSeconds}s',
+                                  'dif. ${e.difficulty}',
+                                  if (inClass) 'ya en la clase',
+                                ].join(' · '),
                               ),
                             );
                           },
@@ -296,6 +355,7 @@ class _WorkoutFormPageState extends ConsumerState<WorkoutFormPage> {
               name: name,
               description: _desc.text.trim(),
               durationSeconds: int.tryParse(_duration.text) ?? 0,
+              restSeconds: (int.tryParse(_restSeconds.text) ?? 0).clamp(0, 600),
               difficulty: _difficulty,
               videoId: videoId,
               items: List.of(_items),
@@ -351,10 +411,28 @@ class _WorkoutFormPageState extends ConsumerState<WorkoutFormPage> {
             decoration: const InputDecoration(labelText: 'Descripción'),
           ),
           const SizedBox(height: 14),
-          TextField(
-            controller: _duration,
-            keyboardType: TextInputType.number,
-            decoration: const InputDecoration(labelText: 'Duración total (seg)'),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _duration,
+                  keyboardType: TextInputType.number,
+                  decoration:
+                      const InputDecoration(labelText: 'Duración total (seg)'),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: TextField(
+                  controller: _restSeconds,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Descanso (seg)',
+                    helperText: 'Entre ejercicios (0 = sin pausa)',
+                  ),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 14),
           Text('Dificultad', style: Theme.of(context).textTheme.titleSmall),
@@ -405,63 +483,18 @@ class _WorkoutFormPageState extends ConsumerState<WorkoutFormPage> {
             builder: (list) {
               final usable = list.where((d) => d.status != ContentStatus.archived).toList();
               if (usable.isEmpty) return const Text('Crea enfermedades primero.');
-              final q = _diseaseQuery.text.trim();
-              final filtered = q.isEmpty
-                  ? usable
-                  : usable
-                      .where((d) => containsNormalized(d.name, q))
-                      .toList();
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  TextField(
-                    controller: _diseaseQuery,
-                    onChanged: (_) => setState(() {}),
-                    decoration: InputDecoration(
-                      hintText: 'Buscar enfermedad...',
-                      prefixIcon: const Icon(Icons.search),
-                      isDense: true,
-                      suffixIcon: q.isEmpty
-                          ? null
-                          : IconButton(
-                              icon: const Icon(Icons.clear),
-                              onPressed: () => setState(_diseaseQuery.clear),
-                            ),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxHeight: 220),
-                    child: SingleChildScrollView(
-                      child: filtered.isEmpty
-                          ? Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 8),
-                              child: Text(
-                                'Ninguna enfermedad coincide con «${_diseaseQuery.text.trim()}».',
-                                style: TextStyle(color: c.onSurfaceVariant),
-                              ),
-                            )
-                          : Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
-                              children: [
-                                for (final d in filtered)
-                                  FilterChip(
-                                    label: Text(d.name),
-                                    selected: _diseaseIds.contains(d.id),
-                                    onSelected: (sel) => setState(() {
-                                      if (sel) {
-                                        _diseaseIds.add(d.id);
-                                      } else {
-                                        _diseaseIds.remove(d.id);
-                                      }
-                                    }),
-                                  ),
-                              ],
-                            ),
-                    ),
-                  ),
-                ],
+              return DiseaseMultiSelector(
+                diseases: usable,
+                selectedIds: _diseaseIds,
+                queryController: _diseaseQuery,
+                onQueryChanged: () => setState(() {}),
+                onToggle: (id, sel) => setState(() {
+                  if (sel) {
+                    _diseaseIds.add(id);
+                  } else {
+                    _diseaseIds.remove(id);
+                  }
+                }),
               );
             },
           ),

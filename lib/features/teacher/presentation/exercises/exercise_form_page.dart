@@ -7,7 +7,6 @@ import 'package:go_router/go_router.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../../core/providers.dart';
-import '../../../../core/utils/search_utils.dart';
 import '../../../../shared/models/content_status.dart';
 import '../../../../shared/widgets/async_view.dart';
 import '../../../auth/auth_providers.dart';
@@ -18,6 +17,7 @@ import '../../../exercises/exercises_providers.dart';
 import '../../../profile/equipment_provider.dart';
 import '../../../videos/domain/video_meta.dart';
 import '../../../videos/videos_providers.dart';
+import '../widgets/disease_multi_selector.dart';
 
 class ExerciseFormPage extends ConsumerStatefulWidget {
   const ExerciseFormPage({super.key, this.id});
@@ -360,63 +360,18 @@ class _ExerciseFormPageState extends ConsumerState<ExerciseFormPage> {
                 );
               }
               final usable = list.where((d) => d.status != ContentStatus.archived).toList();
-              final q = _diseaseQuery.text.trim();
-              final filtered = q.isEmpty
-                  ? usable
-                  : usable
-                      .where((d) => containsNormalized(d.name, q))
-                      .toList();
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  TextField(
-                    controller: _diseaseQuery,
-                    onChanged: (_) => setState(() {}),
-                    decoration: InputDecoration(
-                      hintText: 'Buscar enfermedad...',
-                      prefixIcon: const Icon(Icons.search),
-                      isDense: true,
-                      suffixIcon: q.isEmpty
-                          ? null
-                          : IconButton(
-                              icon: const Icon(Icons.clear),
-                              onPressed: () => setState(_diseaseQuery.clear),
-                            ),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxHeight: 220),
-                    child: SingleChildScrollView(
-                      child: filtered.isEmpty
-                          ? Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 8),
-                              child: Text(
-                                'Ninguna enfermedad coincide con «${_diseaseQuery.text.trim()}».',
-                                style: TextStyle(color: c.onSurfaceVariant),
-                              ),
-                            )
-                          : Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
-                              children: [
-                                for (final d in filtered)
-                                  FilterChip(
-                                    label: Text(d.name),
-                                    selected: _diseaseIds.contains(d.id),
-                                    onSelected: (sel) => setState(() {
-                                      if (sel) {
-                                        _diseaseIds.add(d.id);
-                                      } else {
-                                        _diseaseIds.remove(d.id);
-                                      }
-                                    }),
-                                  ),
-                              ],
-                            ),
-                    ),
-                  ),
-                ],
+              return DiseaseMultiSelector(
+                diseases: usable,
+                selectedIds: _diseaseIds,
+                queryController: _diseaseQuery,
+                onQueryChanged: () => setState(() {}),
+                onToggle: (id, sel) => setState(() {
+                  if (sel) {
+                    _diseaseIds.add(id);
+                  } else {
+                    _diseaseIds.remove(id);
+                  }
+                }),
               );
             },
           ),

@@ -8,14 +8,15 @@ import 'package:deporte_salud/features/workouts/domain/daily_workout_generator.d
 void main() {
   group('DiseaseStage & filtrado por estadio', () {
     test('parse reconoce los 4 estadios actuales y valores legados', () {
+      expect(DiseaseStage.parse('Estadio 0 · Inicial'), DiseaseStage.estadio0);
       expect(DiseaseStage.parse('Estadio I · Leve'), DiseaseStage.leve);
       expect(DiseaseStage.parse('Estadio II · Moderado'), DiseaseStage.moderado);
       expect(DiseaseStage.parse('Estadio III · Avanzado'), DiseaseStage.avanzado);
-      expect(DiseaseStage.parse('Estadio IV · Severo'), DiseaseStage.severo);
 
       expect(DiseaseStage.parse('Principiante'), DiseaseStage.leve);
       expect(DiseaseStage.parse('Intermedio'), DiseaseStage.moderado);
       expect(DiseaseStage.parse('Avanzado'), DiseaseStage.avanzado);
+      expect(DiseaseStage.parse('Estadio IV · Severo'), DiseaseStage.avanzado);
       expect(DiseaseStage.parse(null), isNull);
       expect(DiseaseStage.parse(''), isNull);
     });
@@ -26,7 +27,7 @@ void main() {
       expect(matchesStage(DiseaseStage.moderado.label, userStage), isTrue);
       expect(matchesStage(DiseaseStage.leve.label, userStage), isFalse);
       expect(matchesStage(DiseaseStage.avanzado.label, userStage), isFalse);
-      expect(matchesStage(DiseaseStage.severo.label, null), isTrue);
+      expect(matchesStage(DiseaseStage.estadio0.label, null), isTrue);
     });
 
     test('matchesCondition respeta entrenamiento general, condición y estadio', () {
@@ -34,7 +35,7 @@ void main() {
       const condB = 'cond_b';
       final stage2 = DiseaseStage.moderado.label;
 
-      expect(matchesCondition([condB], kGeneralTrainingId, stage2, DiseaseStage.severo.label), isTrue);
+      expect(matchesCondition([condB], kGeneralTrainingId, stage2, DiseaseStage.estadio0.label), isTrue);
       expect(matchesCondition([condA], condA, stage2, stage2), isTrue);
       expect(matchesCondition([condA], condA, stage2, null), isTrue);
       expect(matchesCondition([condA], condA, stage2, DiseaseStage.leve.label), isFalse);

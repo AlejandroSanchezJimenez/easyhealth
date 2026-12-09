@@ -10,7 +10,7 @@ App Flutter de ejercicio terapéutico enfocada en enfermedades y estadios clíni
   - Cloud Functions en `functions/` (`index.js`, `streak_stats.js`, tests en `streak_stats.test.js`).
 
 ## Invariantes de Coherencia
-1. **Estadios de enfermedad (`DiseaseStage`)**: única fuente de verdad en `lib/features/diseases/selected_disease_provider.dart` (`Estadio I · Leve`, `Estadio II · Moderado`, `Estadio III · Avanzado`, `Estadio IV · Severo`). No duplicar el `enum` en otras pantallas.
+1. **Estadios de enfermedad (`DiseaseStage`)**: única fuente de verdad en `lib/features/diseases/selected_disease_provider.dart` (`Estadio 0 · Inicial`, `Estadio I · Leve`, `Estadio II · Moderado`, `Estadio III · Avanzado`). No duplicar el `enum` en otras pantallas.
 2. **Filtrado por condición y estadio**: usar `matchesCondition` y `matchesStage` de `selected_disease_provider.dart`. Un usuario con estadio configurado solo debe recibir contenido de su mismo estadio o marcado para todos (`null`).
 3. **CRUD de contenido (`ContentRemote<T>`)**: enfermedades, ejercicios y clases comparten `ContentRemote` en `lib/shared/data/content_repository.dart` y `ContentStatus` (`draft`, `published`, `archived`), más `delete(id)`.
 4. **Contratos Firestore**: cualquier campo añadido a `toMap()`/`fromMap()` o nueva operación de escritura/borrado debe ser compatible con `docs/firestore.rules` y `functions/`.

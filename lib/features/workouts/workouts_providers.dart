@@ -98,6 +98,7 @@ final dailyPickProvider =
         name: w.name,
         description: w.description,
         durationSeconds: w.durationSeconds,
+        restSeconds: w.restSeconds,
         videoIds: [w.videoId!],
         partNames: [w.name],
       );
@@ -132,6 +133,7 @@ final dailyPickProvider =
       description: w.description,
       // Si la clase no declara duración, se usa la suma de sus ejercicios.
       durationSeconds: w.durationSeconds > 0 ? w.durationSeconds : sumSeconds,
+      restSeconds: w.restSeconds,
       videoIds: videoIds,
       partNames: partNames,
     );

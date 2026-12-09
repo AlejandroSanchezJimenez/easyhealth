@@ -21,6 +21,7 @@ class Workout implements ContentEntity {
     required this.name,
     this.description = '',
     this.durationSeconds = 0,
+    this.restSeconds = 0,
     this.difficulty = 1,
     this.thumbnailUrl,
     this.videoId,
@@ -35,7 +36,7 @@ class Workout implements ContentEntity {
   @override
   final String id;
   final String name, description;
-  final int durationSeconds, difficulty;
+  final int durationSeconds, restSeconds, difficulty;
   final String? thumbnailUrl, videoId;
   final List<WorkoutItem> items;
   final List<String> diseaseIds;
@@ -53,6 +54,7 @@ class Workout implements ContentEntity {
         name: m['name'] as String? ?? '',
         description: m['description'] as String? ?? '',
         durationSeconds: (m['durationSeconds'] as num?)?.toInt() ?? 0,
+        restSeconds: (m['restSeconds'] as num?)?.toInt() ?? 0,
         difficulty: (m['difficulty'] as num?)?.toInt() ?? 1,
         thumbnailUrl: m['thumbnailUrl'] as String?,
         videoId: m['videoId'] as String?,
@@ -70,6 +72,7 @@ class Workout implements ContentEntity {
         'name': name,
         'description': description,
         'durationSeconds': durationSeconds,
+        'restSeconds': restSeconds,
         'difficulty': difficulty,
         'thumbnailUrl': thumbnailUrl,
         'videoId': videoId,

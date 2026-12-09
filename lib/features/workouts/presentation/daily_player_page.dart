@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -25,7 +26,16 @@ class _DailyPlayerPageState extends ConsumerState<DailyPlayerPage> {
   int _watchedSeconds = 0;
   bool _completed = false;
   bool _saving = false;
+  bool _resting = false;
+  int _restRemaining = 0;
+  Timer? _restTimer;
   String? _saveError;
+
+  @override
+  void dispose() {
+    _restTimer?.cancel();
+    super.dispose();
+  }
 
   List<String> get _videoIds => widget.pick.videoIds;
   String get _currentId => _videoIds[_index];
@@ -40,20 +50,55 @@ class _DailyPlayerPageState extends ConsumerState<DailyPlayerPage> {
     return null;
   }
 
-  /// Cada vídeo terminado suma y hace avanzar. Solo al terminar el ÚLTIMO se
-  /// registra la sesión (racha): los anteriores no cuentan por sí solos.
+  void _startRest() {
+    _restTimer?.cancel();
+    setState(() {
+      _resting = true;
+      _restRemaining = widget.pick.restSeconds;
+    });
+    _restTimer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted) {
+        t.cancel();
+        return;
+      }
+      if (_restRemaining <= 1) {
+        _finishRest();
+      } else {
+        setState(() => _restRemaining--);
+      }
+    });
+  }
+
+  void _finishRest() {
+    _restTimer?.cancel();
+    _restTimer = null;
+    if (!mounted) return;
+    setState(() {
+      _resting = false;
+      _restRemaining = 0;
+      if (!_isLast) _index++;
+    });
+  }
+
+  /// Cada vídeo terminado suma y hace avanzar (con descanso si la clase lo define).
+  /// Solo al terminar el ÚLTIMO se registra la sesión (racha).
   Future<void> _onPartCompleted(Duration total) async {
-    if (_completed || _saving || !mounted) return;
+    if (_completed || _saving || _resting || !mounted) return;
     setState(() {
       _watchedSeconds += total.inSeconds;
       if (_isLast) {
         _saving = true;
         _saveError = null;
-      } else {
-        _index++;
       }
     });
-    if (!_isLast) return;
+    if (!_isLast) {
+      if (widget.pick.restSeconds > 0) {
+        _startRest();
+      } else {
+        setState(() => _index++);
+      }
+      return;
+    }
     await _persistSession();
   }
 
@@ -100,36 +145,106 @@ class _DailyPlayerPageState extends ConsumerState<DailyPlayerPage> {
     final loadingVideos = ref.watch(videosProvider).isLoading;
     final local = _localPath(_currentId);
 
-    final Widget player = (video == null && local == null)
+    final Widget player = _resting
         ? Container(
-            height: 180,
-            padding: const EdgeInsets.all(16),
-            alignment: Alignment.center,
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
             decoration: BoxDecoration(
-              color: c.surfaceContainerHighest,
+              color: c.primaryContainer.withAlpha(140),
               borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: c.primary.withAlpha(80)),
             ),
-            child: loadingVideos
-                ? const CircularProgressIndicator()
-                : Column(
-                    mainAxisSize: MainAxisSize.min,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'Tiempo de descanso',
+                  style: t.titleMedium?.copyWith(
+                    color: c.onPrimaryContainer,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                SizedBox(
+                  width: 96,
+                  height: 96,
+                  child: Stack(
+                    fit: StackFit.expand,
                     children: [
-                      const Text('Vídeo no disponible en este momento'),
-                      const SizedBox(height: 12),
-                      if (!_isLast)
-                        OutlinedButton(
-                          onPressed: () => setState(() => _index++),
-                          child: const Text('Saltar al siguiente'),
-                        )
-                      else
-                        OutlinedButton(
-                          onPressed: () => context.pop(),
-                          child: const Text('Volver'),
+                      CircularProgressIndicator(
+                        value: widget.pick.restSeconds > 0
+                            ? _restRemaining / widget.pick.restSeconds
+                            : 0,
+                        strokeWidth: 7,
+                        backgroundColor: c.surface,
+                      ),
+                      Center(
+                        child: Text(
+                          '${_restRemaining}s',
+                          style: t.headlineSmall?.copyWith(
+                            fontWeight: FontWeight.w900,
+                            color: c.onPrimaryContainer,
+                          ),
                         ),
+                      ),
                     ],
                   ),
+                ),
+                const SizedBox(height: 16),
+                if (parts != null && _index + 1 < parts.length) ...[
+                  Text(
+                    'Siguiente: ${parts[_index + 1]}',
+                    textAlign: TextAlign.center,
+                    style: t.bodyMedium?.copyWith(
+                      color: c.onPrimaryContainer,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                OutlinedButton.icon(
+                  onPressed: _finishRest,
+                  icon: const Icon(Icons.skip_next_rounded),
+                  label: const Text('Saltar descanso'),
+                ),
+              ],
+            ),
           )
-        : ClipRRect(
+        : (video == null && local == null)
+            ? Container(
+                height: 180,
+                padding: const EdgeInsets.all(16),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: c.surfaceContainerHighest,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: loadingVideos
+                    ? const CircularProgressIndicator()
+                    : Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Text('Vídeo no disponible en este momento'),
+                          const SizedBox(height: 12),
+                          if (!_isLast)
+                            OutlinedButton(
+                              onPressed: () {
+                                if (widget.pick.restSeconds > 0) {
+                                  _startRest();
+                                } else {
+                                  setState(() => _index++);
+                                }
+                              },
+                              child: const Text('Saltar al siguiente'),
+                            )
+                          else
+                            OutlinedButton(
+                              onPressed: () => context.pop(),
+                              child: const Text('Volver'),
+                            ),
+                        ],
+                      ),
+              )
+            : ClipRRect(
             borderRadius: BorderRadius.circular(16),
             child: ColoredBox(
               color: c.surfaceContainerHighest,
